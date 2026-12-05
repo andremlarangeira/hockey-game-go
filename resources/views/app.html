@@ -1,16 +1,32 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR" data-appearance="{{if and .Data .Data.appearance}}{{.Data.appearance}}{{else}}system{{end}}">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="icon" href="/favicon.ico">
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
-        {{viteReactRefresh}}
-        {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
+        <meta name="csrf-token" content="{{csrfToken}}">
+        <meta name="theme-color" content="#080d1a">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+        <link rel="manifest" href="/manifest.webmanifest">
+        <link rel="apple-touch-icon" href="/icons/icon-192.png">
+        <script>
+            (function () {
+                const appearance = document.documentElement.dataset.appearance || 'system';
+                if (
+                    appearance === 'dark' ||
+                    (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                ) {
+                    document.documentElement.classList.add('dark');
+                }
+            })();
+        </script>
+        <link rel="icon" href="/favicon.ico" sizes="any">
+        <link rel="icon" href="/favicon.png" type="image/png">
+        <style>:root { --team-primary: #166534; --team-primary-text: #ffffff; --team-secondary: #f59e0b; }</style>
+        {{vite "resources/css/app.css" "resources/js/app.ts" (print "resources/js/pages/" .Component ".vue")}}
         {{.Head}}
     </head>
-    <body class="antialiased">
+    <body class="font-sans antialiased">
         {{.Body}}
     </body>
 </html>

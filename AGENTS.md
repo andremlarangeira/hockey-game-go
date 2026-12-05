@@ -1,6 +1,6 @@
 # Laravel for Go Application
 
-This is a full-stack Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend.
+This is a full-stack Laravel for Go application with an Inertia + Vue 3 + TypeScript + Tailwind frontend.
 
 ## Project Layout
 
@@ -13,7 +13,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `jobs/` — Queued jobs.
 - `events/` & `listeners/` — Application events and listeners.
 - `database/` — Migrations, seeders, and factories.
-- `resources/js/pages/` — Inertia React page components.
+- `resources/js/pages/` — Inertia Vue page components.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
 
 ## Commands
@@ -44,5 +44,5 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `auth-and-authorization` — Session/request authentication, `models.CurrentUser`, `auth.Ability` policies, and permission checks.
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-go-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
-- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `inertia-frontend` — Building Inertia v3 + Vue + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-go` — Upgrading `go.laravel.com` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.

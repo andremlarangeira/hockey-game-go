@@ -1,0 +1,52 @@
+# Plano de Migração — Hockey Game (Laravel PHP → Laravel Go)
+
+Referência principal: `/home/andre/Documents/laravel/hockey-times-go-notes/arquitetura-go.md` (base `origin/main` `31ae9f0`).
+Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0/docs` (especialmente `~/go/pkg/mod/go.laravel.com@v0.2.0/docs/upgrade.md`).
+
+## Fases (§9 da arquitetura)
+
+| Status | # | Fase | Escopo / Áreas | Gate Objetivo |
+|---|---|---|---|---|
+| [x] | 0 | Scaffold + Vue + SQLite + shell estático | `laravel new --go` (`v0.2.0`, drivers `postgres` + `sqlite`), swap React→Vue (`2a12cbe`), `vite.config.ts` IPv4, `app.html` (PWA/meta/CSRF/fontes self-host + `OFL.txt`), frontend + `public/*` de `origin/main`, remoção de Wayfinder, `docs/`, `.gitignore` | `npm run build` + `types:check` ok; `go build/vet/test -race` ok; `~/.laravel/bin/laravel route:list` ok; curl `/up`, `/` e `/login` 200 com `<div id="app"` + assets 200; 9 testes Node `test:*` passando |
+| [ ] | 1 | Auth + tenancy + layout compartilhado | Migration users/sessions, `User`, login/logout/registro (`REGISTRATION_ENABLED`)/troca de senha, `rate` 5/min, Share (`auth.user`, `team`, `flash`, `canRegister`, `name`), `/sessao/estado`, redirects `home`/`dashboard`, páginas `auth/*`, `settings/Security`; helpers `tenancy`; cookie `appearance` | Portar `AuthenticationTest`, `RegistrationTest`, `SecurityTest`, `AppearanceTest`, `TenantIsolationTest` (base); teste de hash `$2y$` do PHP; curl login com cookie jar + CSRF + 429 após 5 falhas |
+| [ ] | 2 | Schema completo | Migrations consolidadas, models, factories (6), seeder demo | `~/.laravel/bin/laravel migrate:fresh` em SQLite temporário; testes de uniques/FKs/cascade (`ChampionshipSchemaAndTenancyTest` schema); teste-guarda do SQLite real |
+| [ ] | 3 | Time + Jogadores | `settings/Team` (logo), `players/Index`: CRUD, foto (`web.Upload`), nível, arquivar/restaurar, presença, `presenca-all`, sync de presença; `rules` pt-BR | Portar `PlayerTest`, `TeamLogoTest`; teste de upload (tipo/tamanho); `presenca/sincronizar` last-write-wins; curl `/jogadores` Inertia JSON |
+| [ ] | 4 | Sorteio equilibrado | `BalancedDraw` em Go puro (aleatoriedade injetável), `DrawController` (sessão `draw_mode`/`size`), `draw/Index` | Portar `BalancedDrawTest` + `DrawTest` (fixture `balancedDrawFixture`); `test:balanced-draw` Node; curl POST `/sorteio` |
+| [ ] | 5 | Partida avulsa (placar) | Validação `StoreMatch` (roster/settings/gols/timeline), `matches`+`goals`+`match_players`, `client_uuid` idempotente (JSON 201/200 e `inertia.Location`), `matches/Create` | Portar `MatchTest` (inclui `origin/main`); teste de corrida de `client_uuid`; curl POST `/partidas` duplicado |
+| [ ] | 6 | Histórico + estatísticas | `matches/Index\|Show\|Pending`, destroy, `StatsController` (ranking por período), `stats/Player`, `PlayerStatsCalculator`, `OrphanStatsRelinker`, `team.edit` | Portar `StatsTest`; agregações SQL no SQLite; curl `/estatisticas?periodo=` |
+| [ ] | 7 | Links públicos (partida/jogador) | Tokens (§8), 3 controllers de link (store/regenerate/destroy), páginas `public/matches\|players/Show`, OG via `head`, throttle 120/min, headers de privacidade | Testes: token válido/inválido/revogado → 200/404; não vaza campos privados; 121ª requisição → 429; curl página + `X-Robots-Tag` |
+| [ ] | 8 | Imagens OG/cartão | `app/shareimage`, `go get golang.org/x/image`, fontes embutidas, rotas `/imagem.png` | Teste: PNG 1200×630 decodifica, headers `Cache-Control`/`nosniff`, nomes unicode/longos, cores inválidas → fallback; curl `-o` + `file` PNG; sem panic |
+| [ ] | 9 | Campeonato — motor puro | Pacote `app/championships` sem framework: enums, `Rules` (JSON, defaults), `StandingsCalculator`, `BracketPlanner`, `GroupDrawPlanner`, `PodiumResolver`, round-robin `slot_key` determinístico | Portar `StandingsCalculatorTest`, `BracketPlannerTest` + goldens; table-driven; `go test -race`; sem importação de `go.laravel.com` |
+| [ ] | 10 | Campeonato — persistência + CRUD + UI de gestão | Engine com `db.Transaction` (+`LockForUpdate`), CRUD campeonato/regras/equipes/elenco (+logos), sorteio de grupos, desempate manual, gerar mata-mata, audit log; páginas `championships/Index\|Show\|Summary` + tabs; rotas canônicas + aliases do front | Portar `TournamentEngineLifecycleTest`, `ChampionshipHttpTest`, `ChampionshipSchemaAndTenancyTest`; teste de isolamento por recurso; curl fluxo criar→times→sortear |
+| [ ] | 11 | Jogo ao vivo + campeonato público | `showLive`, start/gol/pênaltis/remove event/finish/reopen/schedule com `client_uuid`, `championships/GameLive`, `PublicChampionship*` (resolver, presenter, 2 páginas, polling `only`) | Portar `PublicChampionshipTest` + casos de idempotência/concorrência; curl JSON `gols` duplicado → 1 evento; curl `/p/campeonatos/{token}` |
+| [ ] | 12 | PWA e paridade offline | Ajustar `sw.js` (`VERSION`, URLs), servir manifest/offline/ícones/sons com MIME types corretos, `Cache-Control`, `public/build` | Node: `test:offline`, `test:match-queue`, `test:public-refresh`, `test:inertia-page`; Playwright `tests/Browser/offline.mjs` e `smoke.mjs` contra o app Go; checklist instalável |
+| [ ] | 13 | Paridade, importador e endurecimento | Diff de rotas (`route:list` Go vs rotas PHP usadas pelo front), checklist dos ~127 testes PHP; comando `import:php` (SQLite/dump PHP + fotos + backfill/relink); limites de corpo, headers de segurança, `APP_URL`; doc de deploy | Contagens importado == origem; todos os testes do Anexo C equivalentes verdes; `go test -race ./...`; `route:list` sem rotas extras |
+
+---
+
+## Notas Técnicas para Fases Futuras
+
+- **Framework `go.laravel.com v0.2.0` (`~/go/pkg/mod/go.laravel.com@v0.2.0/docs` e `upgrade.md`):**
+  - Policies (`auth.Ability` / `auth.GuestAbility`) recebem `context.Context` como 1º parâmetro.
+  - Channels (`channel.Private` / `channel.Presence`) são tipados com o usuário autenticado (`*models.User`).
+- **Proxies confiáveis:** NÃO configurar `m.Proxies` (Cloud já confia nos proxies; `TRUSTED_PROXIES="*"` no `v0.2.0` só confia no peer imediato).
+- **Fase 1 — Página de erro Inertia (`Error.vue`):** criar `resources/js/pages/Error.vue` com props `error.status` / `error.message` e registrar `ErrorPage: "Error"` no `inertia.Middleware`. Pedidos JSON continuam recebendo JSON 404.
+- **Fase 1 — Cores do time (`template.CSS`):** helper de cores do time que só retorna `template.CSS` depois de validar `^#[0-9A-Fa-f]{6}$`; senão usar defaults `#166534` / `#ffffff` / `#f59e0b`. Nunca deixar o `html/template` virar `ZgotmplZ`.
+- **Fase 4 — Sorteio equilibrado:** portar `balanced-draw` + fixture para teste Go puro, sem `php`.
+- **Fase 8 — Imagens OG:** gerar imagens OG com fontes TTF/OTF das mesmas famílias (`Barlow Condensed` / `Plus Jakarta Sans`), pois `opentype` não lê `.woff2`.
+
+---
+
+## Decisões Pendentes para Andre (§10 da arquitetura)
+
+1. **Pasta/nome:** `hockey-game-go` ok? *(usado na Fase 0 conforme instrução).*
+2. **Banco de produção:** SQLite (1 instância, baixo custo, backup do arquivo) **ou** Postgres/MySQL (Laravel Cloud, escala)? Onde estão os dados reais hoje e deseja **importar**?
+3. **Reset de senha:** descartar ou manter com **Resend + worker de fila** (não há SMTP em `go.laravel.com` `v0.2.0`)? Registro continua via `REGISTRATION_ENABLED` (desligado em produção)?
+4. **Links públicos:** token cifrado + hash (recomendado), somente hash (URL só aparece ao criar/regenerar), ou plaintext?
+5. **Fontes das imagens OG (`shareimage`):** Go fonts embutidas (v1) ou baixar TTF Barlow Condensed / Plus Jakarta Sans (OFL)? Incluir foto de jogador nas imagens do servidor?
+6. **Hospedagem:** VPS/container próprio (1 binário) ou Laravel Cloud?
+7. **Fontes da UI:** manter self-host em `public/fonts` (já aplicado na Fase 0) ou voltar para CDN Bunny?
+8. **Goldens de paridade (Fases 9–10):** gerar a partir do PHP em uma cópia temporária (`git archive origin/main` + `composer install`)?
+9. **Playwright e2e:** manter `tests/Browser/*.mjs` como gate (requer browser no host)?
+10. **Rotas/aliases:** portar apenas as rotas/aliases efetivamente usadas pelo frontend (`origin/main`) ou todas as 93 rotas do PHP?
+11. **Mensagens de validação:** centralizar traduções pt-BR em pacote `rules/` (recomendado) — algum glossário específico a seguir?

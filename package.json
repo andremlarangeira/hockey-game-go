@@ -9,30 +9,40 @@
         "build": "vp build",
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
-        "types:check": "tsc --noEmit",
+        "types:check": "vue-tsc --noEmit",
         "check": "vp check",
-        "check:fix": "vp check --fix"
+        "check:fix": "vp check --fix",
+        "test:audio": "node tests/Unit/audioEngine.test.mjs",
+        "test:clock": "node tests/Unit/clock.test.mjs",
+        "test:draw-storage": "node tests/Unit/drawStorage.test.mjs",
+        "test:balanced-draw": "node tests/Unit/balancedDraw.test.mjs",
+        "test:offline": "node tests/Unit/offlineStorage.test.mjs",
+        "test:match-queue": "node tests/Unit/matchQueue.test.mjs",
+        "test:match-save": "node tests/Unit/matchSave.test.mjs",
+        "test:public-refresh": "node tests/Unit/publicRefreshLoop.test.mjs",
+        "test:inertia-page": "node tests/Unit/inertiaPage.test.mjs",
+        "test:e2e": "node tests/Browser/smoke.mjs",
+        "test:e2e:offline": "node tests/Browser/offline.mjs"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
+        "@inertiajs/vue3": "^3.11.0",
         "@tailwindcss/vite": "^4.3.3",
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-        "@vitejs/plugin-react": "^6.1.1",
-        "react": "^19.3.0",
-        "react-dom": "^19.3.0",
+        "@vitejs/plugin-vue": "^6.1.1",
+        "lucide-vue-next": "^1.0.0",
         "tailwindcss": "^4.3.3",
         "typescript": "^5.9.3",
-        "vgpu": "^0.6.0",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+        "vue": "^3.5.47",
+        "vuedraggable": "^4.1.0"
     },
     "devDependencies": {
+        "@playwright/test": "^1.65.0",
         "@types/node": "^22.13.5",
-        "@vgpu/wgsl": "^0.6.0",
         "concurrently": "^10.0.6",
         "laravel-vite-plugin": "^3.2.0",
-        "vite-plus": "1.8.0"
+        "vite-plus": "1.8.0",
+        "vue-tsc": "^3.3.13"
     },
     "overrides": {
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
