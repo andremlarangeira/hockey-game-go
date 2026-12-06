@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -26,6 +27,7 @@ import (
 
 	"app/bootstrap"
 	"app/database/factories"
+	"app/models"
 	"app/tenancy"
 	"app/tests"
 )
@@ -44,6 +46,10 @@ func (tenantItem) TableName() string {
 
 func (i *tenantItem) SetUserID(userID int64) {
 	i.UserID = userID
+}
+
+func (tenantItem) UpdatableColumns() []string {
+	return []string{"title"}
 }
 
 func newTenantIsolationClient(t *testing.T) *laraveltest.Client {
@@ -130,7 +136,7 @@ func newTenantIsolationClient(t *testing.T) *laraveltest.Client {
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
-			"DATABASE_URL":         "sqlite::memory:",
+			"DATABASE_URL":         tests.DatabaseURL(),
 			"FEATURE_STORE":        "memory",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
@@ -291,6 +297,178 @@ func TestTenantQueryOrWhereDoesNotLeakOtherTenants(t *testing.T) {
 	}
 	if len(onlyOtherTitle) != 0 {
 		t.Fatalf("tenancy leak on isolated OrWhereEq: got %d items, want 0 (%+v)", len(onlyOtherTitle), onlyOtherTitle)
+	}
+}
+
+type badAllowlistItem struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (badAllowlistItem) TableName() string {
+	return "tenant_items"
+}
+
+func (i *badAllowlistItem) SetUserID(userID int64) {
+	i.UserID = userID
+}
+
+func (badAllowlistItem) UpdatableColumns() []string {
+	// Intentionally misconfigured to verify tenancy.Update still blocks id/created_at/user_id/updated_at.
+	return []string{"id", "created_at", "user_id", "updated_at", "title"}
+}
+
+func TestTenancyUpdateAllowlist(t *testing.T) {
+	client := newTenantIsolationClient(t)
+	owner := client.Create(factories.User)
+	other := client.Create(factories.User)
+	ctx := client.ActingAs(&owner).Context()
+
+	item := tenantItem{Title: "Original"}
+	if err := tenancy.Create(ctx, &item); err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+
+	// Valid column succeeds and silently discards user_id.
+	affected, err := tenancy.Update[tenantItem](ctx, item.ID, db.Values{
+		"title":   "Permitido",
+		"user_id": other.ID,
+	})
+	if err != nil {
+		t.Fatalf("valid update failed: %v", err)
+	}
+	if affected != 1 {
+		t.Fatalf("affected = %d, want 1", affected)
+	}
+	reloaded, err := tenancy.FindByID[tenantItem](ctx, item.ID)
+	if err != nil {
+		t.Fatalf("reload item: %v", err)
+	}
+	if reloaded.Title != "Permitido" || reloaded.UserID != owner.ID {
+		t.Fatalf("unexpected reloaded item: %+v", reloaded)
+	}
+
+	// user_id alone is silently discarded and does not mutate the owner.
+	affected, err = tenancy.Update[tenantItem](ctx, item.ID, db.Values{"user_id": other.ID})
+	if err != nil {
+		t.Fatalf("user_id-only update returned error: %v", err)
+	}
+	if affected != 0 {
+		t.Fatalf("user_id-only affected = %d, want 0", affected)
+	}
+
+	// Protected and unknown columns are rejected with ErrColumnNotAllowed.
+	for _, col := range []string{"id", "created_at", "updated_at", "unknown_col"} {
+		affected, err := tenancy.Update[tenantItem](ctx, item.ID, db.Values{col: "x"})
+		if !errors.Is(err, tenancy.ErrColumnNotAllowed) {
+			t.Fatalf("column %q: err = %v, want ErrColumnNotAllowed", col, err)
+		}
+		if affected != 0 {
+			t.Fatalf("column %q: affected = %d, want 0", col, affected)
+		}
+	}
+
+	// Defense in depth: even if a model mistakenly puts id/created_at/user_id/updated_at in UpdatableColumns,
+	// tenancy.Update still blocks id/created_at/updated_at and strips user_id.
+	for _, col := range []string{"id", "created_at", "updated_at"} {
+		if _, err := tenancy.Update[badAllowlistItem](ctx, item.ID, db.Values{col: 123}); !errors.Is(err, tenancy.ErrColumnNotAllowed) {
+			t.Fatalf("badAllowlistItem column %q: err = %v, want ErrColumnNotAllowed", col, err)
+		}
+	}
+	if _, err := tenancy.Update[badAllowlistItem](ctx, item.ID, db.Values{"user_id": other.ID, "title": "Seguro"}); err != nil {
+		t.Fatalf("badAllowlistItem safe update: %v", err)
+	}
+	afterDefense, err := tenancy.FindByID[tenantItem](ctx, item.ID)
+	if err != nil {
+		t.Fatalf("reload after defense check: %v", err)
+	}
+	if afterDefense.UserID != owner.ID || afterDefense.Title != "Seguro" {
+		t.Fatalf("defense-in-depth failed: %+v", afterDefense)
+	}
+}
+
+type tenantEventNote struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	EventID   int64     `json:"event_id"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (tenantEventNote) TableName() string          { return "tenant_event_notes" }
+func (n *tenantEventNote) SetUserID(userID int64)  { n.UserID = userID }
+func (tenantEventNote) UpdatableColumns() []string { return []string{"event_id", "note"} }
+func (tenantEventNote) TenantRefs() map[string]string {
+	return map[string]string{"event_id": "championship_game_events"}
+}
+
+func TestTenancyRejectsForeignKeyToSoftDeletedRecord(t *testing.T) {
+	client := tests.New(t)
+	if err := schema.Create(client.Context(), "tenant_event_notes", func(table *schema.Blueprint) {
+		table.ID()
+		table.ForeignID("user_id").Constrained().CascadeOnDelete()
+		table.ForeignID("event_id").References("championship_game_events").CascadeOnDelete()
+		table.String("note")
+		table.Timestamps()
+	}); err != nil {
+		t.Fatalf("create tenant_event_notes table: %v", err)
+	}
+
+	owner := client.Create(factories.User)
+	ctx := client.ActingAs(&owner).Context()
+
+	champ := client.Create(factories.Championship.For("user", owner))
+	game := client.Create(factories.ChampionshipGame.For("championship", champ), func(g *models.ChampionshipGame) {
+		g.UserID = owner.ID
+	})
+	activeEv := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+		e.UserID = owner.ID
+		e.ChampionshipID = champ.ID
+	})
+	deletedEv := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+		e.UserID = owner.ID
+		e.ChampionshipID = champ.ID
+	})
+
+	// Active event reference works on Create.
+	note := tenantEventNote{EventID: activeEv.ID, Note: "ativo"}
+	if err := tenancy.Create(ctx, &note); err != nil {
+		t.Fatalf("create note for active event: %v", err)
+	}
+
+	// Soft-delete deletedEv via tenancy.Delete.
+	if affected, err := tenancy.Delete[models.ChampionshipGameEvent](ctx, deletedEv.ID); err != nil || affected != 1 {
+		t.Fatalf("soft-delete event: affected=%d err=%v", affected, err)
+	}
+
+	// Create referencing soft-deleted event must fail with ErrCrossTenantReference and write nothing.
+	badNote := tenantEventNote{EventID: deletedEv.ID, Note: "apontando para deletado"}
+	if err := tenancy.Create(ctx, &badNote); !errors.Is(err, tenancy.ErrCrossTenantReference) {
+		t.Fatalf("Create referencing soft-deleted event: err=%v, want ErrCrossTenantReference", err)
+	}
+	count, err := tenancy.Query[tenantEventNote](ctx, nil).Count(ctx)
+	if err != nil || count != 1 {
+		t.Fatalf("expected 1 note after rejected Create, got count=%d err=%v", count, err)
+	}
+
+	// Update referencing soft-deleted event must also fail with ErrCrossTenantReference and leave note untouched.
+	affected, err := tenancy.Update[tenantEventNote](ctx, note.ID, db.Values{"event_id": deletedEv.ID, "note": "mutado"})
+	if !errors.Is(err, tenancy.ErrCrossTenantReference) {
+		t.Fatalf("Update referencing soft-deleted event: err=%v, want ErrCrossTenantReference", err)
+	}
+	if affected != 0 {
+		t.Fatalf("rejected Update affected=%d, want 0", affected)
+	}
+	reloaded, err := tenancy.FindByID[tenantEventNote](ctx, note.ID)
+	if err != nil {
+		t.Fatalf("reload note: %v", err)
+	}
+	if reloaded.EventID != activeEv.ID || reloaded.Note != "ativo" {
+		t.Fatalf("note mutated after rejected Update: %+v", reloaded)
 	}
 }
 

@@ -67,15 +67,17 @@ func TestSharedPropsForGuestAndAuthenticatedUser(t *testing.T) {
 func TestRootHTMLTeamColorsNeverEmitZgotmplZOrXSS(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User, func(u *models.User) {
-		u.PrimaryColor = "red;}</style><script>alert(1)</script>"
-		u.SecondaryColor = "blue;background:url(javascript:alert(1))"
+		// Keep invalid values within varchar(7) so PostgreSQL accepts the row like SQLite.
+		u.PrimaryColor = "red;}"
+		u.SecondaryColor = "blue;}"
 	})
 
 	client.ActingAs(&user).
 		Get("/jogadores").
 		AssertOK().
 		AssertDontSeeHTML("ZgotmplZ").
-		AssertDontSeeHTML("<script>alert(1)</script>").
+		AssertDontSeeHTML("--team-primary: red;}").
+		AssertDontSeeHTML("--team-secondary: blue;}").
 		AssertSeeHTML("--team-primary: #166534;").
 		AssertSeeHTML("--team-primary-text: #ffffff;").
 		AssertSeeHTML("--team-secondary: #f59e0b;")

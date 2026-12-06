@@ -55,8 +55,8 @@ npm run test:inertia-page
 
 1. **Tenancy obrigatório (`app/tenancy`):**
    - `go.laravel.com` **não** possui global scope em models.
-   - **Regra dura:** nenhum código fora de `tenancy/`, `models/`, `database/` (e `*_test.go`) deve chamar diretamente `model.FromRoute`, `model.FromRouteBy`, `model.Query`, `model.Find`, `model.FindMany`, `model.Exists`, `model.Update`, `model.Delete`, `model.Destroy`, `model.Save`, `model.Upsert`, `model.Increment`, `model.Related` ou `db.Table`, `db.Raw`, `db.Exec`, `db.Rows`, `db.SelectInto`, `db.SelectOneInto`. Todo acesso de domínio por `user_id` deve usar `tenancy.Query`, `tenancy.Find`, `tenancy.FindByID`, `tenancy.Create`, `tenancy.Update` ou `tenancy.Delete` (ou `.Scope(tenancy.Owned[T](userID))`).
-   - `tenancy.Query[T](ctx, build)` envolve o callback `build` em `WhereGroup(...)` antes de aplicar `.WhereEq("user_id", userID)` fora do grupo (`AND`), evitando vazamento cross-tenant via `Or*` (`OrWhereEq`, etc.). Quando `build` é `nil`, aplica apenas o filtro `user_id` (ou `user_id = 0` se não autenticado).
+   - **Regra dura:** nenhum código fora de `tenancy/`, `models/`, `database/` (e `*_test.go`) deve chamar diretamente `model.FromRoute`, `model.FromRouteBy`, `model.Query`, `model.Find`, `model.FindMany`, `model.Exists`, `model.Update`, `model.Delete`, `model.Destroy`, `model.Save`, `model.Upsert`, `model.Increment`, `model.Related` ou `db.Table`, `db.Raw`, `db.Exec`, `db.Rows`, `db.SelectInto`, `db.SelectOneInto`. Todo acesso de domínio por `user_id` deve usar `tenancy.Query`, `tenancy.QueryWithTrashed`, `tenancy.Find`, `tenancy.FindByID`, `tenancy.Create`, `tenancy.Update`, `tenancy.Delete`, `tenancy.SoftDelete` ou `tenancy.Restore` (ou `.Scope(tenancy.Owned[T](userID))`).
+   - `tenancy.Query[T](ctx, build)` envolve o callback `build` em `WhereGroup(...)` antes de aplicar `.WhereEq("user_id", userID)` e (quando `T` implementa `tenancy.SoftDeletes`) `.WhereNull(col)` fora do grupo (`AND`), evitando vazamento cross-tenant ou de registros deletados via `Or*` (`OrWhereEq`, etc.). Quando `build` é `nil`, aplica apenas os filtros externos (com `user_id = 0` se não autenticado).
    - Rotas intencionalmente públicas (lookup por token na Fase 7+) devem anotar explicitamente a chamada na mesma linha com `// tenancy:public`.
    - O teste AST `TestHandlersDoNotBypassTenancy` em `tests/feature/tenant_isolation_test.go` varre todo o repositório (exceto `tenancy/`, `models/`, `database/` e `*_test.go`) e falha automaticamente se algum arquivo violar esta regra (inclusive arquivos que importam apenas `go.laravel.com/db` sem `go.laravel.com/model`).
 
@@ -82,6 +82,43 @@ npm run test:inertia-page
 5. **Appearance (`appearance` cookie):**
    - `middleware.EncryptCookies{Except: []string{"appearance"}}` mantém o cookie legível por JS e pelo servidor.
    - `attachRootViewData` (registrado **depois** de `inertia.Middleware`) lê `appearance` (`light|dark|system`, default `system`) e passa via `inertia.ViewData` para `app.html` aplicar a classe `dark` no `<html>`.
+
+---
+
+## Regras e Convenções da Fase 2 (Schema, Models, Tenancy, Seeders)
+
+1. **Migrations consolidadas e portáveis (SQLite e PostgreSQL):**
+   - `database/migrations/` usa exclusivamente o schema builder (`go.laravel.com/schema`), sem SQL cru/dialeto, forward-only (sem `down` no `go.laravel.com v0.2.0`; reconstrução local via `migrate:fresh`, conforme `docs/migrations.md`).
+   - 11 novas migrations além das 2 da Fase 1 (`users`/`sessions` e `cache`/`cache_locks`): `players`, `matches`, `goals`, `match_players`, `championships`, `championship_teams`, `championship_players`, `championship_games`, `championship_game_events`, `championship_audit_logs`, `player_relinks` (apenas schema de log de `OrphanStatsRelinker::ensureLogTable()`, sem lógica de backfill/relink que fica para a Fase 6).
+   - Nenhuma tabela `jobs`, `job_batches`, `failed_jobs`, `passkeys`, `password_reset_tokens` ou colunas `two_factor_*`.
+   - Todos os nomes de índices e constraints têm `<= 63` caracteres (limite de identificador do PostgreSQL).
+
+2. **Links públicos (desvio intencional do PHP conforme §8):**
+   - Em `players`, `matches` e `championships`, no lugar de `public_token` em claro do PHP, o schema usa `public_token_hash` (`char(64)` nullable `UNIQUE`), `public_token_enc` (`text` nullable, model `crypt.Encrypted[string]` cifrado com `APP_KEY`) e `public_enabled_at` (`timestamp` nullable). Todos com `json:"-"` nos structs e **fora** de `UpdatableColumns()` (atualizados apenas por caminho dedicado em fases futuras).
+
+3. **Models, Enums, JSON tipado, Construtores e Scopes (`models/`):**
+   - 12 models cobrindo `users`, as 10 tabelas de domínio e `player_relinks`: `User`, `Player`, `HockeyMatch` (`TableName() == "matches"`), `Goal`, `MatchPlayer`, `Championship`, `ChampionshipTeam`, `ChampionshipPlayer`, `ChampionshipGame`, `ChampionshipGameEvent`, `ChampionshipAuditLog`, `PlayerRelink`.
+   - `db.JSON[T]` com structs tipados (`MatchSettings`, `MatchRoster`, `TimelineEvent`, `ChampionshipRules`, `ManualTieResolutions`, `AuditSnapshot`) compatíveis com os casts PHP (ex.: `sounds: []` / `manual_tie_resolutions: []` / `level` numérico ou string).
+   - **Armadilha `db:",default"` em booleanos com default `true` e Construtores obrigatórios:** `model.Create` omite campos com `db:",default"` quando estão em zero value (`false`). Por isso `Player.Present` e `MatchPlayer.Present` **não** levam `db:",default"` (a coluna mantém `.Default(true)` no banco, mas um struct zero `Player{}` grava `present=false`). Sempre usar `models.NewPlayer(...)` e `models.NewMatchPlayer(...)` (já aplicados em factories e seeder, obrigatórios nos handlers futuros).
+   - **Índice de `goals(match_id)`:** `create_goals_table` declara explicitamente `table.Index("match_id").Name("goals_match_id_index")` (portável em SQLite e PostgreSQL).
+   - **Soft delete automático em `tenancy` (`championship_game_events`):** LACUNA confirmada na `v0.2.0` — `table.SoftDeletes()` cria apenas a coluna `deleted_at` e não há global scope nativo. Em `app/tenancy`, models que implementam `tenancy.SoftDeletes` (`ChampionshipGameEvent` -> `"deleted_at"`) recebem filtro automático `WhereNull(col)` no nível externo de `Query`, `Find`, `FindByID`, `Update` e `Delete`. `tenancy.Delete` executa `UPDATE deleted_at = date.Now(ctx)` (relógio do framework; linha já deletada retorna 0); `tenancy.SoftDelete` é alias explícito; `tenancy.QueryWithTrashed` inclui deletados apenas do tenant atual; `tenancy.Restore` zera `deleted_at` apenas do tenant atual e apenas se deletado. Hard delete de models `SoftDeletes` não é exposto por `tenancy`. O scope `ChampionshipGameEvent.WithoutDeleted` (e `models.WithoutDeletedEvents`) segue aplicado nas relações `Championship.Events` e `ChampionshipGame.Events` (`ChampionshipGame.AllEvents` mantém acesso sem filtro).
+
+4. **`tenancy.Update`, `TenantRefs` e `ActorStamped` (`tenancy/tenancy.go`):**
+   - `tenancy.Update[T Updatable]` exige `UpdatableColumns() []string` por model.
+   - `user_id` nos `values` é descartado em silêncio; `id`, `created_at`, `updated_at`, `deleted_at` (em `SoftDeletes`), colunas de link público (`public_token_hash`/`public_token_enc`/`public_enabled_at`), `actor_user_id` e qualquer coluna fora da allowlist retornam `tenancy.ErrColumnNotAllowed`.
+   - **FKs cross-tenant (`tenancy.TenantRefs`):** todo model tenant-owned com colunas `*_id` (exceto `user_id` e `ChampionshipAuditLog.actor_user_id`) implementa `TenantRefs() map[string]string` (`Goal`, `MatchPlayer`, `ChampionshipTeam`, `ChampionshipPlayer`, `ChampionshipGame`, `ChampionshipGameEvent`, `ChampionshipAuditLog`). Em `tenancy.Create` e `tenancy.Update`, cada coluna não-nula do mapa é validada dentro de `db.Transaction` contra a tabela alvo com `user_id = atual` (e `deleted_at IS NULL` quando a tabela alvo usa soft delete — **decisão:** referenciar registro soft-deleted retorna `tenancy.ErrCrossTenantReference` e nada é gravado).
+   - **`ChampionshipAuditLog.ActorUserID` (`tenancy.ActorStamped`):** sempre forçado para o usuário autenticado em `tenancy.Create` (ignorando input forjado) e removido de `UpdatableColumns()` (audit logs são insert-only).
+   - Todo novo model com `user_id` deve implementar `OwnedResource` + `Updatable` (+ `TenantRefs` quando possuir FKs), ganhar `TestTenantIsolation_<Model>` usando `runTenantIsolationSuite` e entrar em `tenantIsolationRegistry` (garantido pelo meta-teste `TestAllTenantOwnedTablesHaveIsolationTests` com `nonTenantTables` justificado e validação AST via `go/parser`, mais `TestAllTenantOwnedTablesHaveTenantRefs`).
+
+5. **Seeder demo seguro (`database/seeders/demo.go`):**
+   - Seeder `demo` (`WithoutEvents: true`), idempotente: bloqueado em `APP_ENV=production` com `ErrDemoSeederDisabledInProduction` salvo `DEMO_SEED_ALLOW=true`; usa `DEMO_SEED_PASSWORD` se definido ou gera senha aleatória via `crypto/rand` (nunca senha fixa); só imprime a senha gerada quando `APP_ENV=local` (silencioso em qualquer outro ambiente). Cria o time `Hockey da Vila` (`demo@naquadra.test`) e 12 jogadores via `models.NewPlayer` (10 presentes, 2 ausentes) sem rodar automaticamente em testes.
+
+6. **Guard de banco de teste (`tests/tests.go`):**
+   - `tests.DatabaseURL()` só aceita `DATABASE_URL` PostgreSQL apontando para `127.0.0.1`, `localhost` ou socket Unix (`?host=/...`); qualquer host remoto, `hostaddr` não-loopback ou URL inválida cai em `sqlite::memory:`.
+
+6. **Verificação em PostgreSQL (Fase 2):**
+   - Testado contra cluster PostgreSQL temporário descartável (`/tmp/hockey_go_pg`, porta `55432`, auth `trust`, removido após o teste): `migrate --force`, `migrate:status`, `migrate:fresh --force`, `db:seed demo --force` (2x idempotente) e `go test -race -count=1 ./...` (todos os pacotes verdes, incluindo `app/tests/feature`).
+   - Ajuste descoberto pelo Postgres: `TestRootHTMLTeamColorsNeverEmitZgotmplZOrXSS` (Fase 1) inseria string > 7 chars em `users.primary_color`/`secondary_color` (`varchar(7)`), o que o SQLite aceitava mas o Postgres rejeitava (`SQLSTATE 22001`). Ajustado para payloads inválidos `<= 7` chars (`red;}` / `blue;}`).
 
 ---
 

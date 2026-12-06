@@ -20,6 +20,10 @@ type User struct {
 	SecondaryColor  string     `json:"secondary_color" db:",default"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+
+	Players       []Player       `json:"players,omitzero" model:"has_many"`
+	Matches       []HockeyMatch  `json:"matches,omitzero" model:"has_many"`
+	Championships []Championship `json:"championships,omitzero" model:"has_many"`
 }
 
 // UserView serializes User alongside computed public fields like logo_url.
