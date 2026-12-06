@@ -7,6 +7,8 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+
+	"app/shareimage"
 )
 
 type DemoSeed struct {
@@ -19,6 +21,7 @@ type Services struct {
 	MediaDisk           string
 	DisplayTimezone     string
 	DemoSeed            DemoSeed
+	ShareImage          *shareimage.Renderer
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -30,6 +33,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			Allow:    env.Bool("DEMO_SEED_ALLOW", false),
 			Password: env.String("DEMO_SEED_PASSWORD", ""),
 		},
+		ShareImage: shareimage.NewRenderer(shareimage.RendererConfig{}),
 	}
 }
 
@@ -57,4 +61,16 @@ func DisplayTimezoneName(ctx context.Context) string {
 		return svc.DisplayTimezone
 	}
 	return "America/Sao_Paulo"
+}
+
+var fallbackShareImageRenderer = shareimage.NewRenderer(shareimage.RendererConfig{})
+
+// ShareImageRenderer returns the application's bounded-concurrency PNG renderer.
+func ShareImageRenderer(ctx context.Context) *shareimage.Renderer {
+	if ctx != nil {
+		if svc := From(ctx); svc != nil && svc.ShareImage != nil {
+			return svc.ShareImage
+		}
+	}
+	return fallbackShareImageRenderer
 }

@@ -1,8 +1,10 @@
 package feature_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"image/png"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,9 +14,11 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/numeric"
+	"go.laravel.com/webtest"
 
 	"app/database/factories"
 	"app/models"
+	"app/shareimage"
 	"app/tenancy"
 	"app/tests"
 )
@@ -53,24 +57,72 @@ func extractPublicTokenFromURL(t *testing.T, rawURL, prefix string) string {
 	return token
 }
 
-func assertUniformPublicNotFound(t *testing.T, client *laraveltest.Client, basePath string, tokens []string) {
+func assertPublicPNGImageResponse(t *testing.T, res *webtest.Response) {
+	t.Helper()
+	res.AssertOK().
+		AssertHeader("Content-Type", "image/png").
+		AssertHeader("Cache-Control", "public, max-age=300, s-maxage=300").
+		AssertHeader("X-Content-Type-Options", "nosniff").
+		AssertHeader("X-Robots-Tag", "noindex, nofollow").
+		AssertHeader("Referrer-Policy", "no-referrer")
+	if res.Header.Get("ETag") == "" {
+		t.Fatal("expected ETag header on PNG share image response")
+	}
+	if cookies := res.Header.Values("Set-Cookie"); len(cookies) > 0 {
+		t.Fatalf("expected no Set-Cookie on PNG share image response, got %d", len(cookies))
+	}
+
+	img, err := png.Decode(bytes.NewReader([]byte(res.Body)))
+	if err != nil {
+		t.Fatalf("expected valid PNG body, got decode error: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != shareimage.Width || b.Dy() != shareimage.Height {
+		t.Fatalf("PNG bounds = %dx%d, want %dx%d", b.Dx(), b.Dy(), shareimage.Width, shareimage.Height)
+	}
+}
+
+func assertUniformPublicNotFound(t *testing.T, client *laraveltest.Client, basePath string, suffix string, tokens []string) {
 	t.Helper()
 	var expectedJSONBody string
+	var expectedHTMLBody string
 	var expectedHTMLStatus int
+	isBareImage := suffix == "/imagem.png"
 
 	for i, tok := range tokens {
-		jsonRes := client.GetJSON(basePath + tok).AssertNotFound()
+		target := basePath + tok + suffix
+		jsonRes := client.GetJSON(target).AssertNotFound()
+		if strings.Contains(strings.ToLower(jsonRes.Header.Get("Cache-Control")), "public") {
+			t.Fatalf("404 JSON response for %s must not carry public Cache-Control, got %q", target, jsonRes.Header.Get("Cache-Control"))
+		}
+		if isBareImage && len(jsonRes.Header.Values("Set-Cookie")) > 0 {
+			t.Fatalf("404 JSON response for Bare route %s must not set cookies", target)
+		}
 		if i == 0 {
 			expectedJSONBody = jsonRes.Body
 		} else if jsonRes.Body != expectedJSONBody {
-			t.Fatalf("non-uniform JSON 404 body for %s<token[%d]>: got %q, want %q", basePath, i, jsonRes.Body, expectedJSONBody)
+			t.Fatalf("non-uniform JSON 404 body for %s<token[%d]>%s: got %q, want %q", basePath, i, suffix, jsonRes.Body, expectedJSONBody)
 		}
 
-		htmlRes := client.Get(basePath + tok).AssertNotFound().AssertInertia("Error")
+		htmlRes := client.Get(target).AssertNotFound()
+		if isBareImage {
+			if len(htmlRes.Header.Values("Set-Cookie")) > 0 {
+				t.Fatalf("404 response for Bare route %s must not set cookies", target)
+			}
+			if i == 0 {
+				expectedHTMLBody = htmlRes.Body
+			} else if htmlRes.Body != expectedHTMLBody {
+				t.Fatalf("non-uniform Bare 404 body for %s<token[%d]>%s", basePath, i, suffix)
+			}
+		} else {
+			htmlRes.AssertInertia("Error")
+		}
+		if strings.Contains(strings.ToLower(htmlRes.Header.Get("Cache-Control")), "public") {
+			t.Fatalf("404 HTML response for %s must not carry public Cache-Control, got %q", target, htmlRes.Header.Get("Cache-Control"))
+		}
 		if i == 0 {
 			expectedHTMLStatus = htmlRes.Status
 		} else if htmlRes.Status != expectedHTMLStatus {
-			t.Fatalf("non-uniform HTML 404 status for %s<token[%d]>", basePath, i)
+			t.Fatalf("non-uniform HTML 404 status for %s<token[%d]>%s", basePath, i, suffix)
 		}
 	}
 }
@@ -142,9 +194,11 @@ func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 		t.Fatal("expected regenerated match token to differ from first token")
 	}
 
-	// Guest cannot open old token (404), can open new token (200).
+	// Guest cannot open old token (404), can open new token (200) on both page and PNG image.
 	client.Get("/p/partidas/" + firstToken).AssertNotFound()
+	client.Get("/p/partidas/" + firstToken + "/imagem.png").AssertNotFound()
 	client.Get("/p/partidas/" + secondToken).AssertOK()
+	assertPublicPNGImageResponse(t, client.Get("/p/partidas/"+secondToken+"/imagem.png"))
 
 	// Disable clears public link and returns 404 for guest.
 	client.ActingAs(&owner).
@@ -160,6 +214,7 @@ func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 		AssertProp("public_link.url", nil)
 
 	client.Get("/p/partidas/" + secondToken).AssertNotFound()
+	client.Get("/p/partidas/" + secondToken + "/imagem.png").AssertNotFound()
 
 	// Also verify JSON regenerate and JSON destroy responses.
 	regenJSON := client.ActingAs(&owner).
@@ -171,6 +226,7 @@ func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 	}]()
 	thirdToken := extractPublicTokenFromURL(t, regenJSON.URL, "/p/partidas/")
 	client.Get("/p/partidas/" + thirdToken).AssertOK()
+	assertPublicPNGImageResponse(t, client.Get("/p/partidas/"+thirdToken+"/imagem.png"))
 
 	client.ActingAs(&owner).
 		DeleteJSON("/partidas/"+itoa64(created.ID)+"/link-publico").
@@ -179,6 +235,7 @@ func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 		AssertJSONPath("url", nil)
 
 	client.Get("/p/partidas/" + thirdToken).AssertNotFound()
+	client.Get("/p/partidas/" + thirdToken + "/imagem.png").AssertNotFound()
 }
 
 // Ported from MatchTest.php: "convidado acessa a página pública da partida sem login com headers de privacidade e sem dados privados"
@@ -279,7 +336,6 @@ func TestPublicMatchPageGuestAccessPrivacyHeadersAndNoPrivateData(t *testing.T) 
 }
 
 // Ported from MatchTest.php: "página pública inclui Open Graph escapado e imagem PNG apenas para token ativo"
-// (PNG image portion deferred to Phase 8).
 func TestPublicMatchPageOpenGraphEscapedAndRobotsMeta(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
@@ -302,6 +358,7 @@ func TestPublicMatchPageOpenGraphEscapedAndRobotsMeta(t *testing.T) {
 		URL string `json:"url"`
 	}]()
 	token := extractPublicTokenFromURL(t, enabled.URL, "/p/partidas/")
+	wantImgURL := "http://example.com/p/partidas/" + token + "/imagem.png"
 
 	client.Get("/p/partidas/"+token).
 		AssertOK().
@@ -309,14 +366,41 @@ func TestPublicMatchPageOpenGraphEscapedAndRobotsMeta(t *testing.T) {
 		AssertMeta("twitter:card", "summary_large_image").
 		AssertMeta("og:type", "website").
 		AssertMeta("og:title", "Verdes <script>alert(1)</script> 1 x 0 Azuis").
-		AssertMetaMissing("og:image").
-		AssertMetaMissing("twitter:image").
+		AssertMeta("og:image", wantImgURL).
+		AssertMeta("twitter:image", wantImgURL).
 		AssertSeeHTML(`property="og:title"`).
 		AssertSeeHTML(`property="og:description"`).
+		AssertSeeHTML(`property="og:image" content="` + wantImgURL + `"`).
 		AssertSeeHTML(`name="twitter:card" content="summary_large_image"`).
+		AssertSeeHTML(`name="twitter:image" content="` + wantImgURL + `"`).
 		AssertSeeHTML(`Verdes &lt;script&gt;alert(1)&lt;/script&gt; 1 x 0 Azuis`).
 		AssertDontSeeHTML(`<script>alert(1)</script>`).
 		AssertDontSeeHTML(owner.Email)
+
+	assertPublicPNGImageResponse(t, client.Get("/p/partidas/"+token+"/imagem.png"))
+
+	headRes := client.Head("/p/partidas/"+token+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png").
+		AssertHeader("Cache-Control", "public, max-age=300, s-maxage=300").
+		AssertHeader("X-Content-Type-Options", "nosniff")
+	if headRes.Body != "" {
+		t.Fatalf("expected empty body on HEAD image request, got %d bytes", len(headRes.Body))
+	}
+	if headRes.Header.Get("Content-Length") == "" {
+		t.Fatal("expected Content-Length header on HEAD image request")
+	}
+
+	if _, err := db.Table("matches").WhereEq("id", created.ID).Update(client.Context(), db.Values{
+		"public_enabled_at": nil,
+	}); err != nil {
+		t.Fatalf("revoke match public_enabled_at: %v", err)
+	}
+
+	revokedImg := client.Get("/p/partidas/" + token + "/imagem.png").AssertNotFound()
+	if strings.Contains(strings.ToLower(revokedImg.Header.Get("Cache-Control")), "public") {
+		t.Fatalf("revoked match image 404 must not send public Cache-Control, got %q", revokedImg.Header.Get("Cache-Control"))
+	}
 }
 
 // Ported from MatchTest.php: "rota pública retorna 404 para token inválido ou partida com link desativado e não permite mutações"
@@ -368,18 +452,22 @@ func TestPublicMatchRouteIsolationUniform404AndReadOnlyMethods(t *testing.T) {
 		t.Fatalf("seed disabled hash: %v", err)
 	}
 
-	assertUniformPublicNotFound(t, client, "/p/partidas/", []string{
+	badMatchTokens := []string{
 		"curto",
 		strings.Repeat("!", 40),
 		strings.Repeat("z", 40),
 		disabledToken,
 		revokedToken,
 		playerToken,
-	})
+	}
+	assertUniformPublicNotFound(t, client, "/p/partidas/", "", badMatchTokens)
+	assertUniformPublicNotFound(t, client, "/p/partidas/", "/imagem.png", badMatchTokens)
 
-	// Public route must reject mutations (POST/PUT/PATCH/DELETE).
+	// Public routes (page and image) must reject mutations (POST/PUT/PATCH/DELETE).
 	client.Post("/p/partidas/"+strings.Repeat("z", 40), nil).AssertStatus(http.StatusMethodNotAllowed)
 	client.Delete("/p/partidas/" + strings.Repeat("z", 40)).AssertStatus(http.StatusMethodNotAllowed)
+	client.Post("/p/partidas/"+strings.Repeat("z", 40)+"/imagem.png", nil).AssertStatus(http.StatusMethodNotAllowed)
+	client.Delete("/p/partidas/" + strings.Repeat("z", 40) + "/imagem.png").AssertStatus(http.StatusMethodNotAllowed)
 
 	// Guest is redirected to /login on management routes.
 	client.WithoutRedirects().Post("/partidas/"+itoa64(created.ID)+"/link-publico", nil).AssertRedirect("/login")
@@ -446,7 +534,9 @@ func TestPlayerPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 	}
 
 	client.Get("/p/jogadores/" + firstToken).AssertNotFound()
+	client.Get("/p/jogadores/" + firstToken + "/imagem.png").AssertNotFound()
 	client.Get("/p/jogadores/" + secondToken).AssertOK()
+	assertPublicPNGImageResponse(t, client.Get("/p/jogadores/"+secondToken+"/imagem.png"))
 
 	// Disable via redirect clears token and returns 404.
 	client.ActingAs(&owner).
@@ -462,6 +552,7 @@ func TestPlayerPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 		AssertProp("public_link.url", nil)
 
 	client.Get("/p/jogadores/" + secondToken).AssertNotFound()
+	client.Get("/p/jogadores/" + secondToken + "/imagem.png").AssertNotFound()
 }
 
 // Ported from StatsTest.php: "isolamento do link público do jogador: visitante redireciona para login e outro usuário recebe 404"
@@ -493,17 +584,21 @@ func TestPlayerPublicLinkIsolationAndUniform404(t *testing.T) {
 		DeleteJSON("/jogadores/" + itoa64(player.ID) + "/link-publico").
 		AssertOK()
 
-	assertUniformPublicNotFound(t, client, "/p/jogadores/", []string{
+	badPlayerTokens := []string{
 		"curto",
 		strings.Repeat("!", 40),
 		strings.Repeat("z", 40),
 		revokedToken,
 		matchToken,
-	})
+	}
+	assertUniformPublicNotFound(t, client, "/p/jogadores/", "", badPlayerTokens)
+	assertUniformPublicNotFound(t, client, "/p/jogadores/", "/imagem.png", badPlayerTokens)
 
-	// Public route rejects non-GET/HEAD.
+	// Public routes (page and image) reject non-GET/HEAD.
 	client.Post("/p/jogadores/"+strings.Repeat("z", 40), nil).AssertStatus(http.StatusMethodNotAllowed)
 	client.Delete("/p/jogadores/" + strings.Repeat("z", 40)).AssertStatus(http.StatusMethodNotAllowed)
+	client.Post("/p/jogadores/"+strings.Repeat("z", 40)+"/imagem.png", nil).AssertStatus(http.StatusMethodNotAllowed)
+	client.Delete("/p/jogadores/" + strings.Repeat("z", 40) + "/imagem.png").AssertStatus(http.StatusMethodNotAllowed)
 
 	// Guest redirected to login on management routes.
 	client.WithoutRedirects().Post("/jogadores/"+itoa64(player.ID)+"/link-publico", nil).AssertRedirect("/login")
@@ -630,7 +725,6 @@ func TestPublicPlayerCardRendersStatsAndNoPrivateData(t *testing.T) {
 }
 
 // Ported from StatsTest.php: "página pública do jogador inclui Open Graph escapado, imagem PNG 200 para ativo, 404 para desativado e funciona para arquivado com selo"
-// (PNG image portion deferred to Phase 8).
 func TestPublicPlayerPageOpenGraphEscapedAndArchivedBadge(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
@@ -650,6 +744,7 @@ func TestPublicPlayerPageOpenGraphEscapedAndArchivedBadge(t *testing.T) {
 		URL string `json:"url"`
 	}]()
 	token := extractPublicTokenFromURL(t, enabled.URL, "/p/jogadores/")
+	wantImgURL := "http://example.com/p/jogadores/" + token + "/imagem.png"
 
 	client.Get("/p/jogadores/"+token).
 		AssertOK().
@@ -659,25 +754,82 @@ func TestPublicPlayerPageOpenGraphEscapedAndArchivedBadge(t *testing.T) {
 		AssertMeta("twitter:card", "summary_large_image").
 		AssertMeta("og:type", "website").
 		AssertMeta("og:title", "Goleador <script>alert(1)</script> #10 — Hockey Game").
-		AssertMetaMissing("og:image").
-		AssertMetaMissing("twitter:image").
+		AssertMeta("og:image", wantImgURL).
+		AssertMeta("twitter:image", wantImgURL).
 		AssertSeeHTML(`property="og:title"`).
 		AssertSeeHTML(`property="og:description"`).
+		AssertSeeHTML(`property="og:image" content="` + wantImgURL + `"`).
 		AssertSeeHTML(`name="twitter:card" content="summary_large_image"`).
+		AssertSeeHTML(`name="twitter:image" content="` + wantImgURL + `"`).
 		AssertSeeHTML(`Goleador &lt;script&gt;alert(1)&lt;/script&gt; #10 — Hockey Game`).
 		AssertDontSeeHTML(`<script>alert(1)</script>`).
 		AssertDontSeeHTML(owner.Email)
 
+	assertPublicPNGImageResponse(t, client.Get("/p/jogadores/"+token+"/imagem.png"))
+
+	headRes := client.Head("/p/jogadores/"+token+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png").
+		AssertHeader("Cache-Control", "public, max-age=300, s-maxage=300").
+		AssertHeader("X-Content-Type-Options", "nosniff")
+	if headRes.Body != "" {
+		t.Fatalf("expected empty body on HEAD player image, got %d bytes", len(headRes.Body))
+	}
+	if headRes.Header.Get("Content-Length") == "" {
+		t.Fatal("expected Content-Length header on HEAD player image")
+	}
+
+	// Revoking public_enabled_at immediately makes both page and image return 404 without public cache.
+	if _, err := db.Table("players").WhereEq("id", player.ID).Update(client.Context(), db.Values{
+		"public_enabled_at": nil,
+	}); err != nil {
+		t.Fatalf("revoke player public_enabled_at: %v", err)
+	}
+	revokedImg := client.Get("/p/jogadores/" + token + "/imagem.png").AssertNotFound()
+	if strings.Contains(strings.ToLower(revokedImg.Header.Get("Cache-Control")), "public") {
+		t.Fatalf("revoked player image 404 must not send public Cache-Control, got %q", revokedImg.Header.Get("Cache-Control"))
+	}
+	client.Get("/p/jogadores/" + token).AssertNotFound()
+
+	// Re-enable generates a fresh token; disabling via DELETE returns 404 for both page and image.
+	reEnabled := client.ActingAs(&owner).
+		PostJSON("/jogadores/"+itoa64(player.ID)+"/link-publico", nil).
+		AssertOK().
+		JSON[struct {
+		URL string `json:"url"`
+	}]()
+	newToken := extractPublicTokenFromURL(t, reEnabled.URL, "/p/jogadores/")
+	if newToken == token {
+		t.Fatal("expected re-enabled player token to differ from revoked token")
+	}
+	client.Get("/p/jogadores/" + token + "/imagem.png").AssertNotFound()
+	assertPublicPNGImageResponse(t, client.Get("/p/jogadores/"+newToken+"/imagem.png"))
+
 	client.ActingAs(&owner).
 		DeleteJSON("/jogadores/" + itoa64(player.ID) + "/link-publico").
 		AssertOK()
-	client.Get("/p/jogadores/" + token).AssertNotFound()
+	client.Get("/p/jogadores/" + newToken).AssertNotFound()
+	client.Get("/p/jogadores/" + newToken + "/imagem.png").AssertNotFound()
 }
 
 func TestPublicLinksRateLimited120PerMinutePerIP(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
 	player := client.Create(factories.Player.For("user", owner))
+
+	created := client.ActingAs(&owner).
+		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
+		AssertCreated().
+		JSON[struct {
+		ID int64 `json:"id"`
+	}]()
+	matchEnabled := client.ActingAs(&owner).
+		PostJSON("/partidas/"+itoa64(created.ID)+"/link-publico", nil).
+		AssertOK().
+		JSON[struct {
+		URL string `json:"url"`
+	}]()
+	matchToken := extractPublicTokenFromURL(t, matchEnabled.URL, "/p/partidas/")
 
 	enabled := client.ActingAs(&owner).
 		PostJSON("/jogadores/"+itoa64(player.ID)+"/link-publico", nil).
@@ -707,22 +859,54 @@ func TestPublicLinksRateLimited120PerMinutePerIP(t *testing.T) {
 		t.Fatal("expected Retry-After header on 429 response")
 	}
 
+	// Public PNG image routes share the exact same "public" per-IP bucket -> 429 immediately.
+	blockedPlayerImg := client.WithIP(ip1).
+		Get("/p/jogadores/"+token+"/imagem.png").
+		AssertTooManyRequests().
+		AssertHeader("X-RateLimit-Remaining", "0")
+	if blockedPlayerImg.Header.Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header on 429 player image response")
+	}
+	blockedMatchImg := client.WithIP(ip1).
+		Get("/p/partidas/"+matchToken+"/imagem.png").
+		AssertTooManyRequests().
+		AssertHeader("X-RateLimit-Remaining", "0")
+	if blockedMatchImg.Header.Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header on 429 match image response")
+	}
+
 	// Authenticated request from the same IP still shares the per-IP public bucket -> 429.
 	client.ActingAs(&owner).
 		WithIP(ip1).
 		Get("/p/jogadores/" + token).
 		AssertTooManyRequests()
 
-	// Another IP is unaffected and still gets 200 OK.
+	// Another IP is unaffected and still gets 200 OK for both page and PNG images.
 	client.WithIP(ip2).
 		Get("/p/jogadores/" + token).
 		AssertOK()
+	client.WithIP(ip2).
+		Get("/p/jogadores/"+token+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png")
+	client.WithIP(ip2).
+		Get("/p/partidas/"+matchToken+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png")
 
-	// After 2 minutes, ip1 recovers and receives 200 OK again.
+	// After 2 minutes, ip1 recovers and receives 200 OK again for page and PNG images.
 	client.Travel(2 * time.Minute)
 	client.WithIP(ip1).
 		Get("/p/jogadores/" + token).
 		AssertOK()
+	client.WithIP(ip1).
+		Get("/p/jogadores/"+token+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png")
+	client.WithIP(ip1).
+		Get("/p/partidas/"+matchToken+"/imagem.png").
+		AssertOK().
+		AssertHeader("Content-Type", "image/png")
 }
 
 func TestPublicMatchResolverMultipleActiveTokensAcrossTenants(t *testing.T) {
@@ -1013,6 +1197,7 @@ func TestPublicLinkDisableClearsAllColumnsAndReenableRotatesToken(t *testing.T) 
 		// 1. Enable -> 200; idempotent re-enable while active -> same token.
 		tok1 := enable()
 		client.Get(publicPrefix + tok1).AssertOK()
+		assertPublicPNGImageResponse(t, client.Get(publicPrefix+tok1+"/imagem.png"))
 		tok1Reuse := enable()
 		if tok1Reuse != tok1 {
 			t.Fatalf("%s: expected idempotent enable while active to reuse token", table)
@@ -1037,6 +1222,7 @@ func TestPublicLinkDisableClearsAllColumnsAndReenableRotatesToken(t *testing.T) 
 				table, clearedRow.PublicTokenHash != nil, clearedRow.PublicTokenEnc != nil, clearedRow.PublicEnabledAt != nil)
 		}
 		client.Get(publicPrefix + tok1).AssertNotFound()
+		client.Get(publicPrefix + tok1 + "/imagem.png").AssertNotFound()
 
 		// 3. Re-enable after disable -> MUST generate a brand new token; old -> 404, new -> 200.
 		tok2 := enable()
@@ -1044,7 +1230,9 @@ func TestPublicLinkDisableClearsAllColumnsAndReenableRotatesToken(t *testing.T) 
 			t.Fatalf("%s: expected re-enable after disable to rotate to a new token", table)
 		}
 		client.Get(publicPrefix + tok1).AssertNotFound()
+		client.Get(publicPrefix + tok1 + "/imagem.png").AssertNotFound()
 		client.Get(publicPrefix + tok2).AssertOK()
+		assertPublicPNGImageResponse(t, client.Get(publicPrefix+tok2+"/imagem.png"))
 
 		// 4. Bug f3a guard: even if public_enabled_at is cleared with hash+enc still present,
 		// re-enabling must rotate to a new token rather than resurrecting the disabled token.
@@ -1058,7 +1246,9 @@ func TestPublicLinkDisableClearsAllColumnsAndReenableRotatesToken(t *testing.T) 
 			t.Fatalf("%s: expected enable on inactive row with lingering hash/enc to rotate token", table)
 		}
 		client.Get(publicPrefix + tok2).AssertNotFound()
+		client.Get(publicPrefix + tok2 + "/imagem.png").AssertNotFound()
 		client.Get(publicPrefix + tok3).AssertOK()
+		assertPublicPNGImageResponse(t, client.Get(publicPrefix+tok3+"/imagem.png"))
 	}
 
 	verifyLifecycle("matches", created.ID, "/partidas/"+itoa64(created.ID)+"/link-publico", "/p/partidas/")

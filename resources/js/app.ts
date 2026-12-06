@@ -30,7 +30,19 @@ router.on('httpException', (event) => {
 });
 
 void createInertiaApp({
-    title: (title) => (title ? `${title} - ${appName}` : appName),
+    serverHead: true,
+    title: (title) => {
+        if (!title) return appName;
+        if (
+            title === appName ||
+            title.endsWith(` - ${appName}`) ||
+            title.endsWith(` — ${appName}`) ||
+            title.endsWith(` · ${appName}`)
+        ) {
+            return title;
+        }
+        return `${title} - ${appName}`;
+    },
     layout: (name) => {
         if (name.startsWith('auth/')) return AuthLayout;
         if (name === 'Error') return AuthLayout;

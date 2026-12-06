@@ -135,6 +135,15 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 	})
 }
 
+// PublicImages registers stateless image routes under Bare (no session, CSRF, or cookies)
+// while sharing the "public" per-IP rate-limit bucket with the public HTML pages.
+func PublicImages(route *routing.Router, _ *config.Config) {
+	route.Middleware(web.MiddlewareFunc(throttlePublicByIP)).Group(func(route *routing.Router) {
+		route.Get("/p/partidas/{token}/imagem.png", publicmatches.Image).Name("public.matches.image")
+		route.Get("/p/jogadores/{token}/imagem.png", publicplayers.Image).Name("public.players.image")
+	})
+}
+
 func throttlePublicByIP(r *web.Request, next web.Next) *web.Response {
 	return middleware.ThrottlePerMinute(120).
 		WithBucket("public").

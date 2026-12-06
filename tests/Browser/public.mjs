@@ -56,6 +56,11 @@ try {
     await ownerPage.locator('[data-test="entrar"]').click();
     await ownerPage.waitForURL('**/jogadores');
     await ownerPage.locator('[data-player-id]').first().waitFor();
+    assert.equal(
+        await ownerPage.title(),
+        'Jogadores e presença - Hockey Game',
+        'Título da página autenticada deve manter sufixo único do app',
+    );
 
     // Recarrega para garantir meta csrf-token atualizado para fetch JSON.
     await ownerPage.reload({ waitUntil: 'networkidle' });
@@ -227,6 +232,11 @@ try {
     const matchGuestRes = await guestPage.goto(matchPublicUrl);
     assert.equal(matchGuestRes?.status(), 200);
     await guestPage.getByText('Placar final').waitFor();
+    assert.equal(
+        await guestPage.title(),
+        'Verdes × Azuis - Hockey Game',
+        'Título da página pública da partida deve manter sufixo único do app',
+    );
     await guestPage.getByRole('heading', { name: 'Verdes', level: 1 }).waitFor();
     await guestPage.getByRole('heading', { name: 'Azuis', level: 1 }).waitFor();
     await guestPage.getByText('2 × 1').waitFor();
@@ -254,6 +264,41 @@ try {
         'Zero console errors na partida pública',
     );
 
+    const matchOgImage = await guestPage
+        .locator('meta[property="og:image"]')
+        .getAttribute('content');
+    const matchTwitterImage = await guestPage
+        .locator('meta[name="twitter:image"]')
+        .getAttribute('content');
+    assert.equal(
+        matchOgImage,
+        `${matchPublicUrl}/imagem.png`,
+        'og:image da partida deve apontar para /imagem.png',
+    );
+    assert.equal(
+        matchTwitterImage,
+        `${matchPublicUrl}/imagem.png`,
+        'twitter:image da partida deve apontar para /imagem.png',
+    );
+
+    const matchImgRes = await guestContext.request.get(matchOgImage);
+    assert.equal(matchImgRes.status(), 200);
+    assert.equal(matchImgRes.headers()['content-type'], 'image/png');
+    assert.ok(
+        (matchImgRes.headers()['cache-control'] ?? '').includes('max-age=300'),
+        'Cache-Control da imagem da partida deve incluir max-age=300',
+    );
+    assert.equal(
+        matchImgRes.headers()['x-content-type-options'],
+        'nosniff',
+    );
+    const matchImgBuf = await matchImgRes.body();
+    assert.deepEqual(
+        Array.from(matchImgBuf.subarray(0, 8)),
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+        'Resposta de imagem da partida deve ter assinatura PNG',
+    );
+
     // 5. Dono ativa link público do jogador na UI.
     await ownerPage.goto(`${base}/estatisticas/jogadores/${scorer.id}`);
     await ownerPage.locator('[data-test="share-player-card-button"]').click();
@@ -273,6 +318,11 @@ try {
     const playerGuestRes = await guestPage.goto(playerPublicUrl);
     assert.equal(playerGuestRes?.status(), 200);
     await guestPage.locator('[data-test="player-trading-card"]').waitFor();
+    assert.equal(
+        await guestPage.title(),
+        `${scorer.name} #${scorer.jersey_number} — Hockey Game`,
+        'Título da página pública do jogador não deve duplicar sufixo Hockey Game',
+    );
     assert.equal(
         (
             (await guestPage
@@ -315,6 +365,41 @@ try {
         'Zero console errors no cartão público',
     );
 
+    const playerOgImage = await guestPage
+        .locator('meta[property="og:image"]')
+        .getAttribute('content');
+    const playerTwitterImage = await guestPage
+        .locator('meta[name="twitter:image"]')
+        .getAttribute('content');
+    assert.equal(
+        playerOgImage,
+        `${playerPublicUrl}/imagem.png`,
+        'og:image do jogador deve apontar para /imagem.png',
+    );
+    assert.equal(
+        playerTwitterImage,
+        `${playerPublicUrl}/imagem.png`,
+        'twitter:image do jogador deve apontar para /imagem.png',
+    );
+
+    const playerImgRes = await guestContext.request.get(playerOgImage);
+    assert.equal(playerImgRes.status(), 200);
+    assert.equal(playerImgRes.headers()['content-type'], 'image/png');
+    assert.ok(
+        (playerImgRes.headers()['cache-control'] ?? '').includes('max-age=300'),
+        'Cache-Control da imagem do jogador deve incluir max-age=300',
+    );
+    assert.equal(
+        playerImgRes.headers()['x-content-type-options'],
+        'nosniff',
+    );
+    const playerImgBuf = await playerImgRes.body();
+    assert.deepEqual(
+        Array.from(playerImgBuf.subarray(0, 8)),
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+        'Resposta de imagem do jogador deve ter assinatura PNG',
+    );
+
     // 7. Dono desativa ambos os links públicos na UI.
     await playerLinkControls
         .getByRole('button', { name: 'Desativar link' })
@@ -345,6 +430,11 @@ try {
     await guestPage
         .getByRole('heading', { name: 'Página não encontrada' })
         .waitFor();
+
+    const disabledMatchImgRes = await guestContext.request.get(matchOgImage);
+    assert.equal(disabledMatchImgRes.status(), 404);
+    const disabledPlayerImgRes = await guestContext.request.get(playerOgImage);
+    assert.equal(disabledPlayerImgRes.status(), 404);
 
     assert.equal(guestPageErrors.length, 0, 'Zero pageerrors nas páginas 404');
     const unexpectedGuestConsoleErrors = guestConsoleErrors

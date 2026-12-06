@@ -30,10 +30,13 @@ import (
 	"app/routes"
 	"app/rules"
 	"app/services"
+	"app/shareimage"
 	"app/support"
 )
 
 type publicDiskRootGuard struct{}
+type productionAppURLGuard struct{}
+type shareImageWarmup struct{}
 
 func init() {
 	_ = mime.AddExtensionType(".wav", "audio/wav")
@@ -47,11 +50,25 @@ func (publicDiskRootGuard) Register(app *laravel.Registrar) error {
 	return nil
 }
 
+func (productionAppURLGuard) Register(app *laravel.Registrar) error {
+	if app.Config().App.Env == config.Production {
+		raw := strings.TrimSpace(app.Env().String("APP_URL", ""))
+		if _, err := support.ValidateAppURL(raw, true); err != nil {
+			return errors.New("bootstrap: APP_URL must be set to a valid http(s) URL with a non-loopback host when APP_ENV=production")
+		}
+	}
+	return nil
+}
+
+func (shareImageWarmup) Register(*laravel.Registrar) error {
+	return shareimage.Warmup()
+}
+
 func Options() laravel.Options {
 	var registrationEnabled bool
 
 	return laravel.Options{
-		Packages: []laravel.Package{publicDiskRootGuard{}},
+		Packages: []laravel.Package{publicDiskRootGuard{}, productionAppURLGuard{}, shareImageWarmup{}},
 		Configure: func(cfg *config.Config, env *config.Env) {
 			registrationEnabled = env.Bool("REGISTRATION_ENABLED", false)
 			if cfg.App.Env != config.Production {
@@ -72,6 +89,7 @@ func Options() laravel.Options {
 				routes.Web(route, cfg, registrationEnabled)
 			},
 			API:      routes.API,
+			Bare:     routes.PublicImages,
 			Channels: routes.Channels,
 			Health:   "/up",
 		},

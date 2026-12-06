@@ -88,6 +88,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"APP_NAME":             "Hockey Game",
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
+			"APP_URL":              "http://example.com",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",

@@ -155,6 +155,50 @@ func ExtractUniqueScorers(goals []ShowGoalView, limit int) []string {
 	return out
 }
 
+// ExtractUniqueScorersFromGoals returns up to limit distinct non-empty scorer names
+// directly from match goals without building full Inertia match props.
+func ExtractUniqueScorersFromGoals(roster models.MatchRoster, goals []models.Goal, limit int) []string {
+	if limit <= 0 || len(goals) == 0 {
+		return nil
+	}
+
+	var lookups map[string]rosterLookup
+	seen := make(map[string]struct{}, limit)
+	out := make([]string, 0, min(limit, len(goals)))
+
+	for _, g := range goals {
+		var scorerName string
+		if clean := sanitizeName(g.ScorerName); clean != nil {
+			scorerName = *clean
+		} else {
+			if lookups == nil {
+				lookups = map[string]rosterLookup{
+					"home": buildRosterLookup(roster.Home),
+					"away": buildRosterLookup(roster.Away),
+				}
+			}
+			side := "home"
+			if g.Team == "away" {
+				side = "away"
+			}
+			scorerName, _ = resolvePlayerInfo(g.ScorerID, &g.ScorerName, lookups[side])
+		}
+		if scorerName == "" {
+			continue
+		}
+		if _, ok := seen[scorerName]; ok {
+			continue
+		}
+		seen[scorerName] = struct{}{}
+		out = append(out, scorerName)
+		if len(out) == limit {
+			break
+		}
+	}
+
+	return out
+}
+
 func buildShowProps(match models.HockeyMatch, goals []models.Goal, loc *time.Location, publicLink map[string]any) inertia.Props {
 	publicMatch, formattedGoals, playerStats := buildPublicMatchParts(match, goals, loc)
 
