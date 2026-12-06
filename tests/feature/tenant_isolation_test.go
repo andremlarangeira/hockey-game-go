@@ -780,6 +780,112 @@ func TestTenancyFilterExposesNoWriteOrRawMethods(t *testing.T) {
 	}
 }
 
+const forbiddenTenancyMarker = "tenancy:" + "public"
+
+func TestForbiddenTenancyMarkerAbsentRepoWide(t *testing.T) {
+	syntheticRoot := t.TempDir()
+	mustHitDirs := []string{"tenancy", "models", "database/seeders", "tests/feature", "handlers"}
+	for _, dir := range mustHitDirs {
+		if err := os.MkdirAll(filepath.Join(syntheticRoot, dir), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	skippedDirs := []string{".git", "node_modules", "vendor", "storage"}
+	for _, dir := range skippedDirs {
+		if err := os.MkdirAll(filepath.Join(syntheticRoot, dir), 0o755); err != nil {
+			t.Fatalf("mkdir skipped %s: %v", dir, err)
+		}
+		if err := os.WriteFile(filepath.Join(syntheticRoot, dir, "ignored.go"), []byte("// "+forbiddenTenancyMarker+"\n"), 0o644); err != nil {
+			t.Fatalf("write skipped fixture: %v", err)
+		}
+	}
+
+	fixtures := []struct {
+		rel     string
+		content string
+	}{
+		{"tenancy/maintenance.go", "package tenancy\n// " + forbiddenTenancyMarker + "\n"},
+		{"models/player.go", "package models\n// " + forbiddenTenancyMarker + "\n"},
+		{"database/seeders/demo.go", "package seeders\n// " + forbiddenTenancyMarker + "\n"},
+		{"tests/feature/sample_test.go", "package feature_test\n// " + forbiddenTenancyMarker + "\n"},
+		{"handlers/leak.go", "package handlers\nfunc f() {}\n// " + forbiddenTenancyMarker + "\n"},
+	}
+	for _, fx := range fixtures {
+		if err := os.WriteFile(filepath.Join(syntheticRoot, fx.rel), []byte(fx.content), 0o644); err != nil {
+			t.Fatalf("write fixture %s: %v", fx.rel, err)
+		}
+	}
+
+	synHits, err := lintForbiddenTenancyMarkerRepoWide(syntheticRoot)
+	if err != nil {
+		t.Fatalf("walk synthetic marker root: %v", err)
+	}
+	if len(synHits) != len(fixtures) {
+		t.Fatalf("expected %d synthetic marker hits, got %d: %v", len(fixtures), len(synHits), synHits)
+	}
+	synJoined := strings.Join(synHits, "\n")
+	for _, want := range []string{
+		"tenancy/maintenance.go:2:",
+		"models/player.go:2:",
+		"database/seeders/demo.go:2:",
+		"tests/feature/sample_test.go:2:",
+		"handlers/leak.go:3:",
+	} {
+		if !strings.Contains(synJoined, want) {
+			t.Fatalf("expected synthetic marker hits to contain %q, got:\n%s", want, synJoined)
+		}
+	}
+
+	root := findRepoRoot(t)
+	hits, err := lintForbiddenTenancyMarkerRepoWide(root)
+	if err != nil {
+		t.Fatalf("walk repo for forbidden marker: %v", err)
+	}
+	for _, h := range hits {
+		t.Error(h)
+	}
+}
+
+func lintForbiddenTenancyMarkerRepoWide(root string) ([]string, error) {
+	var hits []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			if path == root {
+				return nil
+			}
+			name := d.Name()
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "storage" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		relSlash := filepath.ToSlash(rel)
+		lines := strings.Split(string(raw), "\n")
+		for idx, lineText := range lines {
+			if strings.Contains(lineText, forbiddenTenancyMarker) {
+				hits = append(hits, fmt.Sprintf("%s:%d: forbidden marker %s; use typed APIs in app/tenancy instead", relSlash, idx+1, forbiddenTenancyMarker))
+			}
+		}
+		return nil
+	})
+	return hits, err
+}
+
 func TestHandlersDoNotBypassTenancy(t *testing.T) {
 	// Verify AST detector itself catches model.* and db.* violations.
 	badSrc := `package bad
@@ -795,7 +901,7 @@ func Show(r *web.Request) {
 	_, _ = model.Find[models.User](r, 1)
 	_, _ = model.Delete[models.User](r, 1)
 	_ = db.Table("users")
-	_, _ = model.Find[models.User](r, 2) // tenancy:public
+	_, _ = model.Find[models.User](r, 2) // ` + forbiddenTenancyMarker + `
 }
 `
 	fset := token.NewFileSet()
@@ -804,11 +910,11 @@ func Show(r *web.Request) {
 		t.Fatalf("parse self-check snippet: %v", err)
 	}
 	violations := checkHandlersTenancyAST(fset, badAST, badSrc)
-	if len(violations) != 5 {
-		t.Fatalf("expected 5 self-check violations, got %d: %v", len(violations), violations)
+	if len(violations) != 7 {
+		t.Fatalf("expected 7 self-check violations (including forbidden %s marker), got %d: %v", forbiddenTenancyMarker, len(violations), violations)
 	}
 	joined := strings.Join(violations, "\n")
-	for _, want := range []string{"model.FromRoute", "model.Query", "model.Find", "model.Delete", "db.Table"} {
+	for _, want := range []string{"model.FromRoute", "model.Query", "model.Find", "model.Delete", "db.Table", forbiddenTenancyMarker} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("expected self-check violations to contain %q, got:\n%s", want, joined)
 		}
@@ -938,6 +1044,28 @@ func TestOk() { _ = model.Query[int]() }
 		}
 	}
 
+	// Verify that ANY occurrence of the forbidden public-escape marker causes lintTenancyRepo to fail,
+	// even on an isolated comment or a file without model/db/tenancy imports.
+	markerPath := filepath.Join(syntheticRoot, "handlers", "forbidden_marker.go")
+	markerFixture := `package handlers
+import "go.laravel.com/db"
+// ` + forbiddenTenancyMarker + ` isolated comment
+func PublicLeak() {
+	_ = db.Table("users") // ` + forbiddenTenancyMarker + `
+}
+`
+	if err := os.WriteFile(markerPath, []byte(markerFixture), 0o644); err != nil {
+		t.Fatalf("write forbidden marker fixture: %v", err)
+	}
+	markerViolations, _, err := lintTenancyRepo(syntheticRoot)
+	if err != nil {
+		t.Fatalf("walk synthetic repo with forbidden marker: %v", err)
+	}
+	markerJoined := strings.Join(markerViolations, "\n")
+	if !strings.Contains(markerJoined, forbiddenTenancyMarker) || len(markerViolations) != len(expectedCheckedDirs)+3 {
+		t.Fatalf("expected forbidden marker fixture to trigger 3 extra violations (2 markers + db.Table), got %d:\n%s", len(markerViolations), markerJoined)
+	}
+
 	root := findRepoRoot(t)
 	violations, visitedDirs, err := lintTenancyRepo(root)
 	if err != nil {
@@ -1024,6 +1152,14 @@ var forbiddenBuilderMethods = map[string]bool{
 }
 
 func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []string {
+	lines := strings.Split(src, "\n")
+	var violations []string
+	for idx, lineText := range lines {
+		if strings.Contains(lineText, forbiddenTenancyMarker) {
+			violations = append(violations, fmt.Sprintf("line %d contains forbidden marker %s; use typed APIs in app/tenancy instead", idx+1, forbiddenTenancyMarker))
+		}
+	}
+
 	modelAliases := map[string]bool{}
 	dbAliases := map[string]bool{}
 	tenancyAliases := map[string]bool{}
@@ -1066,13 +1202,11 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 		}
 	}
 	if len(modelAliases) == 0 && len(dbAliases) == 0 && len(tenancyAliases) == 0 {
-		return nil
+		return violations
 	}
 
 	queryVars, diskVars := collectTrackedVars(file, modelAliases, dbAliases, tenancyAliases, storageAliases)
 
-	lines := strings.Split(src, "\n")
-	var violations []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -1084,7 +1218,6 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 		}
 
 		line := fset.Position(call.Pos()).Line
-		ignored := line > 0 && line <= len(lines) && strings.Contains(lines[line-1], "tenancy:public")
 
 		if pkgIdent, ok := sel.X.(*ast.Ident); ok {
 			if tenancyAliases[pkgIdent.Name] {
@@ -1099,18 +1232,14 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 					"Find", "FindMany", "Exists",
 					"Update", "Delete", "Destroy",
 					"Save", "Upsert", "Increment", "Related":
-					if !ignored {
-						violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead (or mark // tenancy:public if intentionally public)", line, pkgIdent.Name, sel.Sel.Name))
-					}
+					violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead", line, pkgIdent.Name, sel.Sel.Name))
 				}
 				return true
 			}
 			if dbAliases[pkgIdent.Name] {
 				switch sel.Sel.Name {
 				case "Table", "Raw", "Exec", "Rows", "SelectInto", "SelectOneInto":
-					if !ignored {
-						violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead (or mark // tenancy:public if intentionally public)", line, pkgIdent.Name, sel.Sel.Name))
-					}
+					violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead", line, pkgIdent.Name, sel.Sel.Name))
 				}
 				return true
 			}
@@ -1124,9 +1253,7 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 		}
 
 		if isQueryBuilderReceiver(sel.X, queryVars, modelAliases, dbAliases, tenancyAliases) || !isCommonMutationName(sel.Sel.Name) {
-			if !ignored {
-				violations = append(violations, fmt.Sprintf("line %d invokes forbidden builder/query method .%s(...); use app/tenancy write helpers instead", line, sel.Sel.Name))
-			}
+			violations = append(violations, fmt.Sprintf("line %d invokes forbidden builder/query method .%s(...); use app/tenancy write helpers instead", line, sel.Sel.Name))
 		}
 		return true
 	})

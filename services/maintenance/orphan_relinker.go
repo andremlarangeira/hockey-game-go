@@ -6,7 +6,6 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/schema"
 
 	"app/models"
@@ -32,19 +31,16 @@ func RelinkOrphanPlayerStats(ctx context.Context, chunkSize int) (int, error) {
 		return 0, err
 	}
 
-	users, err := model.Query[models.User]().Select("id").OrderBy("id").Get[models.User](ctx) // tenancy:public — manutenção multi-tenant enumera apenas IDs dos usuários
-	if err != nil {
-		return 0, err
-	}
-
 	total := 0
-	for i := range users {
-		tenantCtx := auth.WithUser(ctx, &users[i])
+	if err := tenancy.ForEachTenant(ctx, func(tenantCtx context.Context) error {
 		n, err := RelinkOrphanPlayerStatsForCurrentUser(tenantCtx, chunkSize)
 		if err != nil {
-			return total, err
+			return err
 		}
 		total += n
+		return nil
+	}); err != nil {
+		return total, err
 	}
 	return total, nil
 }
@@ -60,19 +56,16 @@ func RollbackOrphanPlayerStatsRelink(ctx context.Context, chunkSize int) (int, e
 		return 0, err
 	}
 
-	users, err := model.Query[models.User]().Select("id").OrderBy("id").Get[models.User](ctx) // tenancy:public — manutenção multi-tenant enumera apenas IDs dos usuários
-	if err != nil {
-		return 0, err
-	}
-
 	total := 0
-	for i := range users {
-		tenantCtx := auth.WithUser(ctx, &users[i])
+	if err := tenancy.ForEachTenant(ctx, func(tenantCtx context.Context) error {
 		n, err := RollbackOrphanPlayerStatsRelinkForCurrentUser(tenantCtx, chunkSize)
 		if err != nil {
-			return total, err
+			return err
 		}
 		total += n
+		return nil
+	}); err != nil {
+		return total, err
 	}
 	return total, nil
 }

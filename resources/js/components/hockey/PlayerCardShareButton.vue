@@ -531,7 +531,20 @@ async function regeneratePublicLink() {
     router.post(
         `/jogadores/${props.player.id}/link-publico/regenerar`,
         {},
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const next = (
+                    page.props as { public_link?: PlayerPublicLinkProp }
+                ).public_link;
+                if (next) {
+                    currentLink.value = {
+                        enabled: next.enabled,
+                        url: next.url,
+                    };
+                }
+            },
+        },
     );
 }
 
@@ -549,6 +562,15 @@ async function disablePublicLink() {
 
     router.delete(`/jogadores/${props.player.id}/link-publico`, {
         preserveScroll: true,
+        onSuccess: (page) => {
+            const next = (
+                page.props as { public_link?: PlayerPublicLinkProp }
+            ).public_link;
+            currentLink.value = {
+                enabled: next?.enabled ?? false,
+                url: next?.url ?? null,
+            };
+        },
     });
 }
 </script>

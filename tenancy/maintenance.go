@@ -16,6 +16,33 @@ import (
 // ErrInvalidRelinkTarget is returned when a player_relinks entry targets an unsupported table or column.
 var ErrInvalidRelinkTarget = errors.New("tenancy: invalid player_relinks target table or column")
 
+// ForEachTenant iterates over every tenant user ID in ascending order, invoking fn with a
+// tenant-scoped context whose User carries only ID. It stops at the first error returned by fn.
+func ForEachTenant(ctx context.Context, fn func(ctx context.Context) error) error {
+	if fn == nil {
+		return nil
+	}
+
+	type userIDRow struct {
+		ID int64
+	}
+	rows, err := db.Table("users").
+		Select("id").
+		OrderBy("id"). // determinismo de log e erro (primeiro tenant que falha é sempre o mesmo)
+		Get[userIDRow](ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range rows {
+		tenantCtx := auth.WithUser(ctx, &models.User{ID: row.ID})
+		if err := fn(tenantCtx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func isValidRelinkTarget(tableName, columnName string) bool {
 	return (tableName == "goals" && (columnName == "scorer_id" || columnName == "assist_id")) ||
 		(tableName == "match_players" && columnName == "player_id")

@@ -5,12 +5,17 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"app/handlers/draw"
 	"app/handlers/matches"
+	"app/handlers/matchpubliclinks"
+	"app/handlers/playerpubliclinks"
 	"app/handlers/players"
+	"app/handlers/publicmatches"
+	"app/handlers/publicplayers"
 	"app/handlers/registrations"
 	"app/handlers/security"
 	"app/handlers/sessions"
@@ -25,16 +30,14 @@ var uploadRouteLimits = web.Limits{
 }
 
 // Limites de POST /partidas:
-//   - timeline: até 3000 eventos × 5 campos/evento (1 elem + at/type/period/elapsed_seconds) = 15000
-//     (com 1 chave em details chega a 21000 em cenários extremos);
+//   - timeline: até 2000 eventos × 7 campos/evento (1 elem + at/type/period/elapsed_seconds/details + 1 chave em details) = 14000;
 //   - goals: até 500 gols × 11 campos/gol (1 elem + 10 chaves) = 5500;
 //   - roster: até 2 equipes × 100 jogadores × 6 campos (1 elem + 5 chaves) + 8 = 1208;
 //   - settings + raiz ≈ 29 campos.
 //
-// Total no teto das regras sem details extras: 15000 + 5500 + 1208 + 29 = 21737 → Fields = 22000.
-// Custo medido na revisão da Fase 5: ~0,3 ms/evento na validação (~0,9 s para 3000 eventos; antes
-// 9-10k eventos chegavam a ~200-250 MB de memória). Body mantido em 4 MiB para comportar photo_url
-// até 2048 chars e details sem regressão. Acima de Limits.Fields o framework retorna 413.
+// Total no teto das regras com details (1 chave/evento): 14000 + 5500 + 1237 = 20737 < Fields (22000).
+// Body mantido em 4 MiB para comportar photo_url até 2048 chars e details sem regressão.
+// Acima de Limits.Fields o framework retorna 413.
 var matchStoreLimits = web.Limits{
 	Body:   4 << 20,
 	Fields: 22000,
@@ -79,6 +82,12 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		route.Patch("/jogadores/{player}/presenca", players.Presence).
 			Where("player", routing.Number).Name("players.presence")
 		route.Post("/presenca", players.PresenceAll).Name("players.presence-all")
+		route.Post("/jogadores/{player}/link-publico", playerpubliclinks.Store).
+			Where("player", routing.Number).Name("players.public-link.store")
+		route.Post("/jogadores/{player}/link-publico/regenerar", playerpubliclinks.Regenerate).
+			Where("player", routing.Number).Name("players.public-link.regenerate")
+		route.Delete("/jogadores/{player}/link-publico", playerpubliclinks.Destroy).
+			Where("player", routing.Number).Name("players.public-link.destroy")
 
 		route.Get("/estatisticas", stats.Index).Name("stats.index")
 		route.Get("/estatisticas/jogadores/{player}", stats.ShowPlayer).
@@ -92,6 +101,12 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 			Where("match", routing.Number).Name("matches.show")
 		route.Delete("/partidas/{match}", matches.Destroy).
 			Where("match", routing.Number).Name("matches.destroy")
+		route.Post("/partidas/{match}/link-publico", matchpubliclinks.Store).
+			Where("match", routing.Number).Name("matches.public-link.store")
+		route.Post("/partidas/{match}/link-publico/regenerar", matchpubliclinks.Regenerate).
+			Where("match", routing.Number).Name("matches.public-link.regenerate")
+		route.Delete("/partidas/{match}/link-publico", matchpubliclinks.Destroy).
+			Where("match", routing.Number).Name("matches.public-link.destroy")
 
 		route.Get("/time", team.Edit).Name("team.edit")
 		route.Patch("/time", team.Update).Limits(uploadRouteLimits).Name("team.update")
@@ -110,7 +125,19 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		route.Put("/settings/password", security.Update).Name("user-password.update")
 	})
 
+	route.Middleware(web.MiddlewareFunc(throttlePublicByIP)).Group(func(route *routing.Router) {
+		route.Get("/p/partidas/{token}", publicmatches.Show).Name("public.matches.show")
+		route.Get("/p/jogadores/{token}", publicplayers.Show).Name("public.players.show")
+	})
+
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	})
+}
+
+func throttlePublicByIP(r *web.Request, next web.Next) *web.Response {
+	return middleware.ThrottlePerMinute(120).
+		WithBucket("public").
+		WithKey("ip:"+r.IP()).
+		Handle(r, next)
 }

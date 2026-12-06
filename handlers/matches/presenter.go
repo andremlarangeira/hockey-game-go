@@ -36,14 +36,18 @@ type ShowTimelineEventView struct {
 	ElapsedSeconds int    `json:"elapsed_seconds"`
 }
 
-type ShowMatchView struct {
-	ID         int64                   `json:"id"`
+type PublicMatchView struct {
 	HomeScore  int                     `json:"home_score"`
 	AwayScore  int                     `json:"away_score"`
 	Roster     ShowRosterView          `json:"roster"`
 	Timeline   []ShowTimelineEventView `json:"timeline"`
 	StartedAt  *string                 `json:"started_at"`
 	FinishedAt *string                 `json:"finished_at"`
+}
+
+type ShowMatchView struct {
+	ID int64 `json:"id"`
+	PublicMatchView
 }
 
 type ShowRosterView struct {
@@ -86,7 +90,7 @@ type rosterLookup struct {
 	byName map[string]rosterLookupEntry
 }
 
-func buildShowProps(match models.HockeyMatch, goals []models.Goal, loc *time.Location) inertia.Props {
+func buildPublicMatchParts(match models.HockeyMatch, goals []models.Goal, loc *time.Location) (PublicMatchView, []ShowGoalView, ShowPlayerStatsView) {
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -103,8 +107,7 @@ func buildShowProps(match models.HockeyMatch, goals []models.Goal, loc *time.Loc
 		timelineRaw = match.Timeline.V
 	}
 
-	formattedMatch := ShowMatchView{
-		ID:        match.ID,
+	formattedMatch := PublicMatchView{
 		HomeScore: match.HomeScore,
 		AwayScore: match.AwayScore,
 		Roster: ShowRosterView{
@@ -112,18 +115,57 @@ func buildShowProps(match models.HockeyMatch, goals []models.Goal, loc *time.Loc
 			Away: formatRosterTeam(match.Roster.V.Away),
 		},
 		Timeline:   formatTimeline(timelineRaw, loc),
-		StartedAt:  formatDisplayDateTime(match.StartedAt, loc),
-		FinishedAt: formatDisplayDateTime(match.FinishedAt, loc),
+		StartedAt:  FormatDisplayDateTime(match.StartedAt, loc),
+		FinishedAt: FormatDisplayDateTime(match.FinishedAt, loc),
 	}
 
+	return formattedMatch, formatShowGoals(goals, lookups, loc), buildShowPlayerStats(goals, lookups)
+}
+
+// BuildPublicProps builds the sanitized Inertia props for the public match page (without id or public_link).
+func BuildPublicProps(match models.HockeyMatch, goals []models.Goal, loc *time.Location) inertia.Props {
+	publicMatch, formattedGoals, playerStats := buildPublicMatchParts(match, goals, loc)
 	return inertia.Props{
-		"match":        formattedMatch,
-		"goals":        formatShowGoals(goals, lookups, loc),
-		"player_stats": buildShowPlayerStats(goals, lookups),
-		"public_link": map[string]any{
-			"enabled": false,
-			"url":     nil,
+		"match":        publicMatch,
+		"goals":        formattedGoals,
+		"player_stats": playerStats,
+	}
+}
+
+// ExtractUniqueScorers returns up to limit distinct non-empty scorer names in goal order.
+func ExtractUniqueScorers(goals []ShowGoalView, limit int) []string {
+	if limit <= 0 || len(goals) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, limit)
+	out := make([]string, 0, min(limit, len(goals)))
+	for _, g := range goals {
+		if g.ScorerName == "" {
+			continue
+		}
+		if _, ok := seen[g.ScorerName]; ok {
+			continue
+		}
+		seen[g.ScorerName] = struct{}{}
+		out = append(out, g.ScorerName)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out
+}
+
+func buildShowProps(match models.HockeyMatch, goals []models.Goal, loc *time.Location, publicLink map[string]any) inertia.Props {
+	publicMatch, formattedGoals, playerStats := buildPublicMatchParts(match, goals, loc)
+
+	return inertia.Props{
+		"match": ShowMatchView{
+			ID:              match.ID,
+			PublicMatchView: publicMatch,
 		},
+		"goals":        formattedGoals,
+		"player_stats": playerStats,
+		"public_link":  publicLink,
 	}
 }
 
@@ -368,7 +410,8 @@ func normalizePresenterName(name string) string {
 	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }
 
-func formatDisplayDateTime(t *time.Time, loc *time.Location) *string {
+// FormatDisplayDateTime formats a timestamp in loc as "02/01/2006 15:04", returning nil if nil or zero.
+func FormatDisplayDateTime(t *time.Time, loc *time.Location) *string {
 	if t == nil || t.IsZero() {
 		return nil
 	}

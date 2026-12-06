@@ -1,12 +1,9 @@
 package migrations
 
-import (
-	"context"
+import "context"
 
-	"app/services/maintenance"
-)
-
-func backfillMatchPlayersFromMatchesRoster(ctx context.Context) error {
-	_, err := maintenance.BackfillMatchPlayers(ctx, 100)
-	return err
+// No-op explícito: os dados legados devem ser populados sob demanda via comando
+// `maintenance:backfill-match-players` (mantida registrada em migrations.go para preservar a ordem).
+func backfillMatchPlayersFromMatchesRoster(_ context.Context) error {
+	return nil
 }

@@ -209,6 +209,45 @@ func buildRanking(r *web.Request, startUTC, endUTC *time.Time) ([]StatsRankingRo
 	return rows, nil
 }
 
+type sortableAttendance struct {
+	view   AttendancePlayerView
+	lastAt *time.Time
+}
+
+func compareAttendancePlayers(a, b AttendancePlayerView) int {
+	if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.Name, b.Name); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.ID, b.ID)
+}
+
+func compareMissing(a, b sortableAttendance) int {
+	if a.lastAt == nil && b.lastAt != nil {
+		return -1
+	}
+	if a.lastAt != nil && b.lastAt == nil {
+		return 1
+	}
+	if a.lastAt != nil && b.lastAt != nil {
+		if a.lastAt.Before(*b.lastAt) {
+			return -1
+		}
+		if a.lastAt.After(*b.lastAt) {
+			return 1
+		}
+	}
+	if c := strings.Compare(strings.ToLower(a.view.Name), strings.ToLower(b.view.Name)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.view.Name, b.view.Name); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.view.ID, b.view.ID)
+}
+
 func buildAttendance(r *web.Request, startUTC, endUTC *time.Time, loc *time.Location) (AttendancePayload, error) {
 	agg, err := tenancy.ReadTeamAttendanceAggregates(r, startUTC, endUTC)
 	if err != nil {
@@ -217,11 +256,6 @@ func buildAttendance(r *web.Request, startUTC, endUTC *time.Time, loc *time.Loca
 
 	nowLocal := date.Now(r).In(loc)
 	nowDay := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-
-	type sortableAttendance struct {
-		view   AttendancePlayerView
-		lastAt *time.Time
-	}
 
 	entries := make([]sortableAttendance, 0, len(agg.ActivePlayers))
 	players := make([]AttendancePlayerView, 0, len(agg.ActivePlayers))
@@ -268,39 +302,9 @@ func buildAttendance(r *web.Request, startUTC, endUTC *time.Time, loc *time.Loca
 		entries = append(entries, sortableAttendance{view: view, lastAt: row.LastPlayedAt})
 	}
 
-	slices.SortStableFunc(players, func(a, b AttendancePlayerView) int {
-		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
+	slices.SortStableFunc(players, compareAttendancePlayers)
 
-	slices.SortStableFunc(entries, func(a, b sortableAttendance) int {
-		if a.lastAt == nil && b.lastAt != nil {
-			return -1
-		}
-		if a.lastAt != nil && b.lastAt == nil {
-			return 1
-		}
-		if a.lastAt != nil && b.lastAt != nil {
-			if a.lastAt.Before(*b.lastAt) {
-				return -1
-			}
-			if a.lastAt.After(*b.lastAt) {
-				return 1
-			}
-		}
-		if c := strings.Compare(strings.ToLower(a.view.Name), strings.ToLower(b.view.Name)); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.view.Name, b.view.Name); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.view.ID, b.view.ID)
-	})
+	slices.SortStableFunc(entries, compareMissing)
 
 	limit := min(8, len(entries))
 	missing := make([]AttendancePlayerView, limit)

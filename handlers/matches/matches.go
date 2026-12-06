@@ -109,7 +109,7 @@ func Index(r *web.Request) *web.Response {
 			HomeScore:  m.HomeScore,
 			AwayScore:  m.AwayScore,
 			GoalsCount: goalCounts[m.ID],
-			FinishedAt: formatDisplayDateTime(m.FinishedAt, loc),
+			FinishedAt: FormatDisplayDateTime(m.FinishedAt, loc),
 		}
 	}
 
@@ -132,7 +132,22 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	loc := support.LoadDisplayLocation(services.DisplayTimezoneName(r))
-	return inertia.Render("matches/Show", buildShowProps(match, goals, loc))
+	publicLink := map[string]any{
+		"enabled": false,
+		"url":     nil,
+	}
+	if match.PublicEnabledAt != nil && match.PublicTokenEnc != nil && match.PublicTokenEnc.Value != "" {
+		publicURL, err := urls.Route(r, "public.matches.show", "token", match.PublicTokenEnc.Value)
+		if err != nil {
+			return web.Fail(err)
+		}
+		publicLink = map[string]any{
+			"enabled": true,
+			"url":     publicURL,
+		}
+	}
+
+	return inertia.Render("matches/Show", buildShowProps(match, goals, loc, publicLink))
 }
 
 func Store(r *web.Request) *web.Response {

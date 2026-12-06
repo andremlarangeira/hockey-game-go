@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,15 @@ var tenancyAggregateIsolationRegistry = map[string]string{
 	"ReadPlayerRelinksForCurrentUser":   "TestCrossTenantAggregate_RelinkerAndBackfill",
 	"DeletePlayerRelinksForCurrentUser": "TestCrossTenantAggregate_RelinkerAndBackfill",
 	"InsertMatchPlayersOrIgnore":        "TestCrossTenantAggregate_RelinkerAndBackfill",
+	"ForEachTenant":                     "TestCrossTenantAggregate_ForEachTenant",
+	"EnableMatchPublicLink":             "TestCrossTenantAggregate_PublicLinks",
+	"RegenerateMatchPublicLink":         "TestCrossTenantAggregate_PublicLinks",
+	"DisableMatchPublicLink":            "TestCrossTenantAggregate_PublicLinks",
+	"EnablePlayerPublicLink":            "TestCrossTenantAggregate_PublicLinks",
+	"RegeneratePlayerPublicLink":        "TestCrossTenantAggregate_PublicLinks",
+	"DisablePlayerPublicLink":           "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicMatch":                "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicPlayer":               "TestCrossTenantAggregate_PublicLinks",
 }
 
 func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
@@ -418,6 +428,48 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 		}
 	}
 
+	// Foreign playerID (b1, who has matches/appearances/goals/assists in 2023 and 2026)
+	// queried in ctxA must yield zero games/goals/assists/matches/trend in both all and windowed queries.
+	for _, periodCase := range []struct {
+		name             string
+		startUTC, endUTC *time.Time
+		wantTotalMatches int
+	}{
+		{name: "all", startUTC: nil, endUTC: nil, wantTotalMatches: before.CardAll.TotalMatches},
+		{name: "2026", startUTC: &start2026, endUTC: &end2026, wantTotalMatches: before.Card2026.TotalMatches},
+	} {
+		foreignCard, err := tenancy.ReadPlayerCardAggregates(ctxA, b1.ID, periodCase.startUTC, periodCase.endUTC)
+		if err != nil {
+			t.Fatalf("ReadPlayerCardAggregates foreign player (%s): %v", periodCase.name, err)
+		}
+		if foreignCard.TotalMatches != periodCase.wantTotalMatches ||
+			foreignCard.Games != 0 ||
+			foreignCard.Goals != 0 ||
+			foreignCard.Assists != 0 ||
+			foreignCard.LastPlayedAt != nil {
+			t.Fatalf("foreign player ReadPlayerCardAggregates (%s) leaked data: got %+v (want TotalMatches=%d, zeros, nil LastPlayedAt)",
+				periodCase.name, foreignCard, periodCase.wantTotalMatches)
+		}
+
+		foreignMatches, err := tenancy.PaginatePlayerMatches(ctxA, b1.ID, periodCase.startUTC, periodCase.endUTC, page1)
+		if err != nil {
+			t.Fatalf("PaginatePlayerMatches foreign player (%s): %v", periodCase.name, err)
+		}
+		if foreignMatches.Total() != 0 || len(foreignMatches.Items()) != 0 {
+			t.Fatalf("foreign player PaginatePlayerMatches (%s) leaked matches: total=%d items=%+v",
+				periodCase.name, foreignMatches.Total(), foreignMatches.Items())
+		}
+
+		foreignTrend, err := tenancy.ReadPlayerTrendEntries(ctxA, b1.ID, periodCase.startUTC, periodCase.endUTC)
+		if err != nil {
+			t.Fatalf("ReadPlayerTrendEntries foreign player (%s): %v", periodCase.name, err)
+		}
+		if len(foreignTrend) != 0 {
+			t.Fatalf("foreign player ReadPlayerTrendEntries (%s) leaked trend entries: %+v",
+				periodCase.name, foreignTrend)
+		}
+	}
+
 	// CountGoalsByMatchID(ctxA, [B match IDs]) must return empty map.
 	foreignCounts, err := tenancy.CountGoalsByMatchID(ctxA, []int64{matchB2023.ID, matchB2024.ID, matchB2026.ID})
 	if err != nil {
@@ -456,6 +508,310 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	}
 	if _, err := tenancy.ReadAvailableYearTimestamps(guestCtx, true); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("guest ReadAvailableYearTimestamps err=%v", err)
+	}
+}
+
+func TestCrossTenantAggregate_ForEachTenant(t *testing.T) {
+	client := tests.New(t)
+	logoPath := "logos/tenant-a.png"
+	teamA := client.Create(factories.User, func(u *models.User) {
+		u.Name = "Time A"
+		u.Email = "a-foreach@example.test"
+		u.LogoPath = &logoPath
+		u.PrimaryColor = "#166534"
+		u.SecondaryColor = "#f59e0b"
+	})
+	teamB := client.Create(factories.User, func(u *models.User) {
+		u.Name = "Time B"
+		u.Email = "b-foreach@example.test"
+		u.PrimaryColor = "#2563eb"
+		u.SecondaryColor = "#dc2626"
+	})
+
+	playerA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+		p.Name = "Jogador A"
+		p.JerseyNumber = 10
+	})
+	playerB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+		p.Name = "Jogador B"
+		p.JerseyNumber = 20
+	})
+
+	var seenIDs []int64
+	seenPlayersByTenant := map[int64][]int64{}
+
+	if err := tenancy.ForEachTenant(client.Context(), func(tenantCtx context.Context) error {
+		u := models.CurrentUser(tenantCtx)
+		if u == nil {
+			t.Fatal("expected current user inside ForEachTenant callback")
+		}
+		if u.Name != "" || u.Email != "" || u.Password != "" || u.LogoPath != nil || u.RememberToken != nil || u.PrimaryColor != "" || u.SecondaryColor != "" {
+			t.Fatalf("expected ForEachTenant to load ONLY users.id, got populated fields: %+v", u)
+		}
+
+		seenIDs = append(seenIDs, u.ID)
+		players, err := tenancy.Query[models.Player](tenantCtx, nil).OrderBy("id").Get(tenantCtx)
+		if err != nil {
+			return err
+		}
+		for _, p := range players {
+			seenPlayersByTenant[u.ID] = append(seenPlayersByTenant[u.ID], p.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("ForEachTenant: %v", err)
+	}
+
+	wantIDs := []int64{teamA.ID, teamB.ID}
+	slices.Sort(wantIDs)
+	if !slices.Equal(seenIDs, wantIDs) {
+		t.Fatalf("seen tenant IDs = %v, want %v", seenIDs, wantIDs)
+	}
+	if !slices.Equal(seenPlayersByTenant[teamA.ID], []int64{playerA.ID}) {
+		t.Fatalf("tenant A players inside ForEachTenant = %v, want [%d]", seenPlayersByTenant[teamA.ID], playerA.ID)
+	}
+	if !slices.Equal(seenPlayersByTenant[teamB.ID], []int64{playerB.ID}) {
+		t.Fatalf("tenant B players inside ForEachTenant = %v, want [%d]", seenPlayersByTenant[teamB.ID], playerB.ID)
+	}
+
+	// Returning an error from fn must stop iteration immediately.
+	sentinelErr := errors.New("stop after first tenant")
+	calls := 0
+	err := tenancy.ForEachTenant(client.Context(), func(tenantCtx context.Context) error {
+		calls++
+		return sentinelErr
+	})
+	if !errors.Is(err, sentinelErr) {
+		t.Fatalf("ForEachTenant error = %v, want sentinelErr", err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected ForEachTenant to stop at first error (calls=1), got %d", calls)
+	}
+}
+
+func TestCrossTenantAggregate_PublicLinks(t *testing.T) {
+	client := tests.New(t)
+	teamA := client.Create(factories.User, func(u *models.User) {
+		u.PrimaryColor = "#0f766e"
+		u.SecondaryColor = "#eab308"
+	})
+	teamB := client.Create(factories.User, func(u *models.User) {
+		u.PrimaryColor = "#dc2626"
+		u.SecondaryColor = "#2563eb"
+	})
+
+	ctxA := client.ActingAs(&teamA).Context()
+	ctxB := client.ActingAs(&teamB).Context()
+	guestCtx := client.Context()
+
+	pA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+		p.Name = "Craque Igual"
+		p.JerseyNumber = 10
+	})
+	pB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+		p.Name = "Craque Igual"
+		p.JerseyNumber = 10
+	})
+
+	matchA := client.Create(factories.HockeyMatch.For("user", teamA), func(m *models.HockeyMatch) {
+		m.HomeScore = 2
+		m.AwayScore = 1
+	})
+	matchB := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+		m.HomeScore = 5
+		m.AwayScore = 0
+	})
+
+	client.Create(factories.MatchPlayer.For("hockey_match", matchA), func(mp *models.MatchPlayer) {
+		mp.UserID = teamA.ID
+		mp.PlayerID = &pA.ID
+		mp.PlayerName = pA.Name
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+	client.Create(factories.MatchPlayer.For("hockey_match", matchB), func(mp *models.MatchPlayer) {
+		mp.UserID = teamB.ID
+		mp.PlayerID = &pB.ID
+		mp.PlayerName = pB.Name
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+
+	client.Create(factories.Goal.For("hockey_match", matchA), func(g *models.Goal) {
+		g.UserID = teamA.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = &pA.ID
+		g.ScorerName = pA.Name
+	})
+	for range 4 {
+		client.Create(factories.Goal.For("hockey_match", matchB), func(g *models.Goal) {
+			g.UserID = teamB.ID
+			g.Team = string(models.TeamSideHome)
+			g.ScorerID = &pB.ID
+			g.ScorerName = pB.Name
+		})
+	}
+
+	// Unauthenticated writes must fail with auth.ErrUnauthenticated.
+	if _, err := tenancy.EnableMatchPublicLink(guestCtx, matchA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest EnableMatchPublicLink err=%v", err)
+	}
+	if _, err := tenancy.RegenerateMatchPublicLink(guestCtx, matchA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest RegenerateMatchPublicLink err=%v", err)
+	}
+	if err := tenancy.DisableMatchPublicLink(guestCtx, matchA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest DisableMatchPublicLink err=%v", err)
+	}
+	if _, err := tenancy.EnablePlayerPublicLink(guestCtx, pA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest EnablePlayerPublicLink err=%v", err)
+	}
+	if _, err := tenancy.RegeneratePlayerPublicLink(guestCtx, pA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest RegeneratePlayerPublicLink err=%v", err)
+	}
+	if err := tenancy.DisablePlayerPublicLink(guestCtx, pA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest DisablePlayerPublicLink err=%v", err)
+	}
+
+	// Tenant B cannot enable, regenerate, or disable tenant A's match or player links.
+	if _, err := tenancy.EnableMatchPublicLink(ctxB, matchA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant EnableMatchPublicLink err=%v, want not found", err)
+	}
+	if _, err := tenancy.RegenerateMatchPublicLink(ctxB, matchA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant RegenerateMatchPublicLink err=%v, want not found", err)
+	}
+	if err := tenancy.DisableMatchPublicLink(ctxB, matchA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant DisableMatchPublicLink err=%v, want not found", err)
+	}
+	if _, err := tenancy.EnablePlayerPublicLink(ctxB, pA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant EnablePlayerPublicLink err=%v, want not found", err)
+	}
+	if _, err := tenancy.RegeneratePlayerPublicLink(ctxB, pA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant RegeneratePlayerPublicLink err=%v, want not found", err)
+	}
+	if err := tenancy.DisablePlayerPublicLink(ctxB, pA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant DisablePlayerPublicLink err=%v, want not found", err)
+	}
+
+	// Owner enables match & player public links, reusing on second Enable, and changing on Regenerate.
+	matchTok1, err := tenancy.EnableMatchPublicLink(ctxA, matchA.ID)
+	if err != nil {
+		t.Fatalf("EnableMatchPublicLink: %v", err)
+	}
+	if len(matchTok1) != tenancy.PublicTokenLength {
+		t.Fatalf("match token len = %d, want %d", len(matchTok1), tenancy.PublicTokenLength)
+	}
+	matchTokReuse, err := tenancy.EnableMatchPublicLink(ctxA, matchA.ID)
+	if err != nil || matchTokReuse != matchTok1 {
+		t.Fatalf("expected EnableMatchPublicLink to reuse existing token, err=%v", err)
+	}
+
+	playerTok1, err := tenancy.EnablePlayerPublicLink(ctxA, pA.ID)
+	if err != nil {
+		t.Fatalf("EnablePlayerPublicLink: %v", err)
+	}
+	if len(playerTok1) != tenancy.PublicTokenLength {
+		t.Fatalf("player token len = %d, want %d", len(playerTok1), tenancy.PublicTokenLength)
+	}
+
+	// Verify DB columns store SHA-256 hash (64 hex chars) and encrypted ciphertext (not plaintext).
+	type rawTokenCols struct {
+		PublicTokenHash *string
+		PublicTokenEnc  *string
+		PublicEnabledAt *time.Time
+	}
+	rawMatch, err := db.Table("matches").
+		Select("public_token_hash", "public_token_enc", "public_enabled_at").
+		WhereEq("id", matchA.ID).
+		First[rawTokenCols](guestCtx)
+	if err != nil {
+		t.Fatalf("read raw match token columns: %v", err)
+	}
+	if rawMatch.PublicTokenHash == nil || len(*rawMatch.PublicTokenHash) != 64 {
+		t.Fatalf("expected 64-char SHA-256 match hash, got %v", rawMatch.PublicTokenHash)
+	}
+	if rawMatch.PublicTokenEnc == nil || *rawMatch.PublicTokenEnc == "" || *rawMatch.PublicTokenEnc == matchTok1 {
+		t.Fatal("expected match public_token_enc to store ciphertext distinct from plaintext token")
+	}
+	if rawMatch.PublicEnabledAt == nil {
+		t.Fatal("expected match public_enabled_at to be set")
+	}
+
+	// ResolvePublicMatch returns only tenant A's match & goals, even if called from guest or ctxB.
+	resolvedMatch, err := tenancy.ResolvePublicMatch(ctxB, matchTok1)
+	if err != nil {
+		t.Fatalf("ResolvePublicMatch: %v", err)
+	}
+	if resolvedMatch.Match.ID != matchA.ID || resolvedMatch.Match.UserID != teamA.ID || len(resolvedMatch.Goals) != 1 {
+		t.Fatalf("unexpected resolved match: id=%d user=%d goals=%d", resolvedMatch.Match.ID, resolvedMatch.Match.UserID, len(resolvedMatch.Goals))
+	}
+
+	// ResolvePublicPlayer returns only tenant A's player, stats (1 goal, 1 game), and colors, ignoring tenant B's 4 goals.
+	resolvedPlayer, err := tenancy.ResolvePublicPlayer(ctxB, playerTok1)
+	if err != nil {
+		t.Fatalf("ResolvePublicPlayer: %v", err)
+	}
+	if resolvedPlayer.Player.ID != pA.ID ||
+		resolvedPlayer.Player.UserID != teamA.ID ||
+		resolvedPlayer.Aggregates.Goals != 1 ||
+		resolvedPlayer.Aggregates.Games != 1 ||
+		resolvedPlayer.Aggregates.TotalMatches != 1 ||
+		resolvedPlayer.PrimaryColor != "#0f766e" ||
+		resolvedPlayer.SecondaryColor != "#eab308" {
+		t.Fatalf("unexpected resolved player isolation: %+v", resolvedPlayer)
+	}
+
+	// Cross-type token (match token on player resolver and vice-versa) and invalid formats fail with ErrPublicLinkNotFound.
+	if _, err := tenancy.ResolvePublicPlayer(guestCtx, matchTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("match token on ResolvePublicPlayer err=%v, want ErrPublicLinkNotFound", err)
+	}
+	if _, err := tenancy.ResolvePublicMatch(guestCtx, playerTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("player token on ResolvePublicMatch err=%v, want ErrPublicLinkNotFound", err)
+	}
+	for _, bad := range []string{"", "short", strings.Repeat("!", 40), strings.Repeat("Z", 40)} {
+		if _, err := tenancy.ResolvePublicMatch(guestCtx, bad); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+			t.Fatalf("bad token len=%d on ResolvePublicMatch err=%v", len(bad), err)
+		}
+		if _, err := tenancy.ResolvePublicPlayer(guestCtx, bad); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+			t.Fatalf("bad token len=%d on ResolvePublicPlayer err=%v", len(bad), err)
+		}
+	}
+
+	// Regenerating invalidates old token and activates new token.
+	matchTok2, err := tenancy.RegenerateMatchPublicLink(ctxA, matchA.ID)
+	if err != nil || matchTok2 == matchTok1 || len(matchTok2) != tenancy.PublicTokenLength {
+		t.Fatalf("RegenerateMatchPublicLink failed: err=%v same=%v", err, matchTok2 == matchTok1)
+	}
+	if _, err := tenancy.ResolvePublicMatch(guestCtx, matchTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("old match token still resolved after regenerate: err=%v", err)
+	}
+	if _, err := tenancy.ResolvePublicMatch(guestCtx, matchTok2); err != nil {
+		t.Fatalf("new match token did not resolve: %v", err)
+	}
+
+	playerTok2, err := tenancy.RegeneratePlayerPublicLink(ctxA, pA.ID)
+	if err != nil || playerTok2 == playerTok1 || len(playerTok2) != tenancy.PublicTokenLength {
+		t.Fatalf("RegeneratePlayerPublicLink failed: err=%v same=%v", err, playerTok2 == playerTok1)
+	}
+	if _, err := tenancy.ResolvePublicPlayer(guestCtx, playerTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("old player token still resolved after regenerate: err=%v", err)
+	}
+	if _, err := tenancy.ResolvePublicPlayer(guestCtx, playerTok2); err != nil {
+		t.Fatalf("new player token did not resolve: %v", err)
+	}
+
+	// Disabling clears tokens and makes resolvers return ErrPublicLinkNotFound.
+	if err := tenancy.DisableMatchPublicLink(ctxA, matchA.ID); err != nil {
+		t.Fatalf("DisableMatchPublicLink: %v", err)
+	}
+	if _, err := tenancy.ResolvePublicMatch(guestCtx, matchTok2); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("disabled match token still resolved: err=%v", err)
+	}
+
+	if err := tenancy.DisablePlayerPublicLink(ctxA, pA.ID); err != nil {
+		t.Fatalf("DisablePlayerPublicLink: %v", err)
+	}
+	if _, err := tenancy.ResolvePublicPlayer(guestCtx, playerTok2); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("disabled player token still resolved: err=%v", err)
 	}
 }
 

@@ -77,8 +77,8 @@ func ReadPlayerCardAggregates(ctx context.Context, playerID int64, startUTC, end
 	appearancesBase := applyMatchPeriod(
 		db.Table("match_players").
 			Join("matches", "matches.id", "=", "match_players.match_id").
-			WhereEq("match_players.user_id", user.ID).
-			WhereEq("matches.user_id", user.ID).
+			WhereEq("match_players.user_id", user.ID). // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
+			WhereEq("matches.user_id", user.ID).       // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
 			WhereEq("match_players.player_id", playerID).
 			WhereEq("match_players.present", true),
 		"matches",
@@ -125,7 +125,7 @@ func ReadPlayerCardAggregates(ctx context.Context, playerID int64, startUTC, end
 	if startUTC != nil && endUTC != nil {
 		goalsQ = applyMatchPeriod(
 			goalsQ.Join("matches", "matches.id", "=", "goals.match_id").
-				WhereEq("matches.user_id", user.ID),
+				WhereEq("matches.user_id", user.ID), // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
 			"matches",
 			startUTC,
 			endUTC,
@@ -179,8 +179,8 @@ func PaginatePlayerMatches(ctx context.Context, playerID int64, startUTC, endUTC
 	q := applyMatchPeriod(
 		db.Table("matches").
 			Join("match_players", "match_players.match_id", "=", "matches.id").
-			WhereEq("matches.user_id", user.ID).
-			WhereEq("match_players.user_id", user.ID).
+			WhereEq("matches.user_id", user.ID).       // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
+			WhereEq("match_players.user_id", user.ID). // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
 			WhereEq("match_players.player_id", playerID).
 			WhereEq("match_players.present", true).
 			Select(
@@ -272,8 +272,8 @@ func ReadPlayerTrendEntries(ctx context.Context, playerID int64, startUTC, endUT
 	q := applyMatchPeriod(
 		db.Table("matches").
 			Join("goals", "goals.match_id", "=", "matches.id").
-			WhereEq("matches.user_id", user.ID).
-			WhereEq("goals.user_id", user.ID).
+			WhereEq("matches.user_id", user.ID). // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
+			WhereEq("goals.user_id", user.ID).   // redundante pelo invariante I1 (user_id do filho = user_id da partida); defesa contra dado legado
 			WhereGroup(func(sub *db.Query) *db.Query {
 				return sub.WhereEq("goals.scorer_id", playerID).OrWhereEq("goals.assist_id", playerID)
 			}).

@@ -824,3 +824,265 @@ func TestCrossTenantAggregate_RelinkerAndBackfill(t *testing.T) {
 		t.Fatalf("guest InsertMatchPlayersOrIgnore err=%v", err)
 	}
 }
+
+func TestOrphanStatsRelinkerRollbackPreservesManualReassignment(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+	ctx := client.ActingAs(&team).Context()
+
+	playerA := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Jogador Alfa"
+		p.JerseyNumber = 10
+	})
+	playerB := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Jogador Beta"
+		p.JerseyNumber = 11
+	})
+	match := client.Create(factories.HockeyMatch.For("user", team))
+
+	orphanGoal := client.Create(factories.Goal.For("hockey_match", match), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = nil
+		g.ScorerName = "Jogador Alfa"
+		g.AssistID = nil
+		g.AssistName = new("JOGADOR ALFA")
+	})
+	orphanMP := client.Create(factories.MatchPlayer.For("hockey_match", match), func(mp *models.MatchPlayer) {
+		mp.UserID = team.ID
+		mp.PlayerID = nil
+		mp.PlayerName = "jogador alfa"
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+
+	relinked, err := maintenance.RelinkOrphanPlayerStats(ctx, 1)
+	if err != nil {
+		t.Fatalf("RelinkOrphanPlayerStats: %v", err)
+	}
+	if relinked != 3 {
+		t.Fatalf("relinked = %d, want 3", relinked)
+	}
+	relinkedGoal, err := tenancy.FindByID[models.Goal](ctx, orphanGoal.ID)
+	if err != nil || relinkedGoal.ScorerID == nil || *relinkedGoal.ScorerID != playerA.ID || relinkedGoal.AssistID == nil || *relinkedGoal.AssistID != playerA.ID {
+		t.Fatalf("expected goal relinked to playerA (%d), got %+v err=%v", playerA.ID, relinkedGoal, err)
+	}
+	relinkedMP, err := tenancy.FindByID[models.MatchPlayer](ctx, orphanMP.ID)
+	if err != nil || relinkedMP.PlayerID == nil || *relinkedMP.PlayerID != playerA.ID {
+		t.Fatalf("expected mp relinked to playerA (%d), got %+v err=%v", playerA.ID, relinkedMP, err)
+	}
+
+	// Manually reassign goals.scorer_id, goals.assist_id, and match_players.player_id to playerB.
+	if _, err := tenancy.Update[models.Goal](ctx, orphanGoal.ID, db.Values{
+		"scorer_id": playerB.ID,
+		"assist_id": playerB.ID,
+	}); err != nil {
+		t.Fatalf("manual goal reassignment: %v", err)
+	}
+	if _, err := tenancy.Update[models.MatchPlayer](ctx, orphanMP.ID, db.Values{
+		"player_id": playerB.ID,
+	}); err != nil {
+		t.Fatalf("manual match_player reassignment: %v", err)
+	}
+
+	reverted, err := maintenance.RollbackOrphanPlayerStatsRelink(ctx, 1)
+	if err != nil {
+		t.Fatalf("RollbackOrphanPlayerStatsRelink: %v", err)
+	}
+	if reverted != 0 {
+		t.Fatalf("reverted = %d, want 0 when all relinked rows were manually reassigned", reverted)
+	}
+
+	reloadedGoal, err := tenancy.FindByID[models.Goal](ctx, orphanGoal.ID)
+	if err != nil {
+		t.Fatalf("reload goal: %v", err)
+	}
+	if reloadedGoal.ScorerID == nil || *reloadedGoal.ScorerID != playerB.ID {
+		t.Fatalf("expected manual scorer_id=%d preserved after rollback, got %v", playerB.ID, reloadedGoal.ScorerID)
+	}
+	if reloadedGoal.AssistID == nil || *reloadedGoal.AssistID != playerB.ID {
+		t.Fatalf("expected manual assist_id=%d preserved after rollback, got %v", playerB.ID, reloadedGoal.AssistID)
+	}
+
+	reloadedMP, err := tenancy.FindByID[models.MatchPlayer](ctx, orphanMP.ID)
+	if err != nil {
+		t.Fatalf("reload match_player: %v", err)
+	}
+	if reloadedMP.PlayerID == nil || *reloadedMP.PlayerID != playerB.ID {
+		t.Fatalf("expected manual match_players.player_id=%d preserved after rollback, got %v", playerB.ID, reloadedMP.PlayerID)
+	}
+
+	logs, err := tenancy.ReadPlayerRelinksForCurrentUser(ctx, 0, 100)
+	if err != nil {
+		t.Fatalf("ReadPlayerRelinksForCurrentUser: %v", err)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("expected player_relinks logs removed after rollback, got %+v", logs)
+	}
+}
+
+func TestOrphanStatsRelinkerNeverRelinksRemovedPlayerSentinel(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+	ctx := client.ActingAs(&team).Context()
+
+	// Even if a player is literally named "Jogador removido" (or variants in case/spacing),
+	// UniquePlayerMap must omit it and orphan stats with that name must never relink.
+	_ = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Jogador removido"
+		p.JerseyNumber = 99
+	})
+	match := client.Create(factories.HockeyMatch.For("user", team))
+
+	goal := client.Create(factories.Goal.For("hockey_match", match), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = nil
+		g.ScorerName = "  JOGADOR   REMOVIDO  "
+		g.AssistID = nil
+		g.AssistName = new("jogador removido")
+	})
+	mp := client.Create(factories.MatchPlayer.For("hockey_match", match), func(mp *models.MatchPlayer) {
+		mp.UserID = team.ID
+		mp.PlayerID = nil
+		mp.PlayerName = "Jogador Removido"
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+
+	relinked, err := maintenance.RelinkOrphanPlayerStats(ctx, 1)
+	if err != nil {
+		t.Fatalf("RelinkOrphanPlayerStats: %v", err)
+	}
+	if relinked != 0 {
+		t.Fatalf("expected 0 relinks for removed player sentinel, got %d", relinked)
+	}
+
+	reloadedGoal, err := tenancy.FindByID[models.Goal](ctx, goal.ID)
+	if err != nil {
+		t.Fatalf("reload goal: %v", err)
+	}
+	if reloadedGoal.ScorerID != nil || reloadedGoal.AssistID != nil {
+		t.Fatalf("expected sentinel goal to remain unlinked, got scorer=%v assist=%v", reloadedGoal.ScorerID, reloadedGoal.AssistID)
+	}
+	reloadedMP, err := tenancy.FindByID[models.MatchPlayer](ctx, mp.ID)
+	if err != nil {
+		t.Fatalf("reload mp: %v", err)
+	}
+	if reloadedMP.PlayerID != nil {
+		t.Fatalf("expected sentinel match_player to remain unlinked, got %v", *reloadedMP.PlayerID)
+	}
+	logs, err := tenancy.ReadPlayerRelinksForCurrentUser(ctx, 0, 100)
+	if err != nil {
+		t.Fatalf("ReadPlayerRelinksForCurrentUser: %v", err)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("expected 0 relink logs, got %+v", logs)
+	}
+}
+
+func TestMaintenanceCommandsBackfillAndRelinkOrphans(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+	ctx := client.ActingAs(&team).Context()
+
+	andre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "André"
+		p.JerseyNumber = 10
+	})
+	preLinked := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Fixo"
+		p.JerseyNumber = 11
+	})
+
+	legacyRoster := models.MatchRoster{
+		Home: models.RosterTeam{
+			Name:  "Casa",
+			Color: "#166534",
+			Players: []models.RosterPlayer{
+				{ID: andre.ID, Name: "ANDRE", JerseyNumber: 10, Level: 4.0},
+				{ID: 888888, Name: "  andré  ", JerseyNumber: 90, Level: 3.0},
+			},
+		},
+		Away: models.RosterTeam{
+			Name:  "Fora",
+			Color: "#2563eb",
+			Players: []models.RosterPlayer{
+				{ID: preLinked.ID, Name: "Fixo", JerseyNumber: 11, Level: 3.5},
+			},
+		},
+	}
+
+	legacyMatch := client.Create(factories.HockeyMatch.For("user", team), func(m *models.HockeyMatch) {
+		m.Roster = db.JSON[models.MatchRoster]{V: legacyRoster}
+		m.HomeScore = 2
+		m.AwayScore = 0
+	})
+	// Force empty match_players to simulate legacy match before backfill; insert 1 pre-linked and 1 orphan goal.
+	preLinkedGoal := client.Create(factories.Goal.For("hockey_match", legacyMatch), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideAway)
+		g.ScorerID = &preLinked.ID
+		g.ScorerName = preLinked.Name
+	})
+	orphanGoal := client.Create(factories.Goal.For("hockey_match", legacyMatch), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = nil
+		g.ScorerName = "  ANDRE  "
+	})
+
+	// 1) Backfill command populates match_players and is idempotent.
+	client.Command("maintenance:backfill-match-players --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Backfill concluído: 3 registros")
+	client.Command("maintenance:backfill-match-players --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Backfill concluído: 0 registros")
+
+	mps, err := tenancy.Query[models.MatchPlayer](ctx, func(q *tenancy.Filter[models.MatchPlayer]) *tenancy.Filter[models.MatchPlayer] {
+		return q.WhereEq("match_id", legacyMatch.ID)
+	}).Get(ctx)
+	if err != nil || len(mps) != 3 {
+		t.Fatalf("expected 3 match_players after backfill, got %d err=%v", len(mps), err)
+	}
+
+	// 2) Relink command links orphan goal (and orphan match_player if match didn't already have andre) and is idempotent.
+	client.Command("maintenance:relink-orphans --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Relink concluído: 1 vínculos")
+	client.Command("maintenance:relink-orphans --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Relink concluído: 0 vínculos")
+
+	reloadedOrphanGoal, err := tenancy.FindByID[models.Goal](ctx, orphanGoal.ID)
+	if err != nil {
+		t.Fatalf("reload orphan goal: %v", err)
+	}
+	if reloadedOrphanGoal.ScorerID == nil || *reloadedOrphanGoal.ScorerID != andre.ID {
+		t.Fatalf("expected orphan goal relinked to %d, got %v", andre.ID, reloadedOrphanGoal.ScorerID)
+	}
+
+	// 3) Relink --rollback reverts ONLY what relinked, preserving preLinkedGoal.
+	client.Command("maintenance:relink-orphans --rollback --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Rollback concluído: 1 vínculos")
+	client.Command("maintenance:relink-orphans --rollback --chunk=1").
+		AssertSuccessful().
+		AssertErrorOutputContains("Rollback concluído: 0 vínculos")
+
+	revertedGoal, err := tenancy.FindByID[models.Goal](ctx, orphanGoal.ID)
+	if err != nil {
+		t.Fatalf("reload reverted goal: %v", err)
+	}
+	if revertedGoal.ScorerID != nil {
+		t.Fatalf("expected relinked orphan goal reverted to nil, got %v", *revertedGoal.ScorerID)
+	}
+	keptGoal, err := tenancy.FindByID[models.Goal](ctx, preLinkedGoal.ID)
+	if err != nil {
+		t.Fatalf("reload preLinkedGoal: %v", err)
+	}
+	if keptGoal.ScorerID == nil || *keptGoal.ScorerID != preLinked.ID {
+		t.Fatalf("expected pre-linked goal preserved (%d), got %v", preLinked.ID, keptGoal.ScorerID)
+	}
+}

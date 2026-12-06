@@ -59,12 +59,21 @@ var latinSpecialASCII = map[rune]string{
 	'ﬆ': "st",
 }
 
-// NormalizeName collapses whitespace, transliterates Latin diacritics and special Latin
-// characters to ASCII (aligned with voku/portable-ascii), lowercases the string, and
-// preserves non-Latin runes that have no ASCII mapping (Cyrillic, Greek, Arabic, CJK, emoji)
-// so distinct non-Latin names never collapse into an empty string.
+// NormalizeName strips Unicode format characters (category Cf), collapses whitespace,
+// transliterates Latin diacritics and special Latin characters to ASCII (aligned with
+// voku/portable-ascii), lowercases the string, and normalizes non-Latin spans with NFC
+// so distinct non-Latin scripts keep canonical equivalence without collapsing to "".
 func NormalizeName(name string) string {
-	collapsed := strings.Join(strings.Fields(name), " ")
+	var cleaned strings.Builder
+	cleaned.Grow(len(name))
+	for _, r := range name {
+		if unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		cleaned.WriteRune(r)
+	}
+
+	collapsed := strings.Join(strings.Fields(cleaned.String()), " ")
 	if collapsed == "" {
 		return ""
 	}
@@ -73,16 +82,28 @@ func NormalizeName(name string) string {
 	var b strings.Builder
 	b.Grow(len(lowered))
 
+	var nonLatin strings.Builder
+	flushNonLatin := func() {
+		if nonLatin.Len() == 0 {
+			return
+		}
+		b.WriteString(norm.NFC.String(nonLatin.String()))
+		nonLatin.Reset()
+	}
+
 	lastWasLatin := false
 	for _, r := range lowered {
 		switch {
 		case r <= unicode.MaxASCII:
+			flushNonLatin()
 			b.WriteRune(r)
 			lastWasLatin = (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 		case latinSpecialASCII[r] != "":
+			flushNonLatin()
 			b.WriteString(latinSpecialASCII[r])
 			lastWasLatin = true
 		case unicode.Is(unicode.Latin, r):
+			flushNonLatin()
 			for _, dr := range norm.NFD.String(string(r)) {
 				if unicode.Is(unicode.Mn, dr) {
 					continue
@@ -96,15 +117,16 @@ func NormalizeName(name string) string {
 			lastWasLatin = true
 		case unicode.Is(unicode.Mn, r):
 			// Strip combining marks attached to Latin letters (e.g. Turkish İ -> i+\u0307
-			// or pre-decomposed NFD input), while keeping non-Latin marks (e.g. kana dakuten).
+			// or pre-decomposed NFD input), while keeping non-Latin marks for NFC composition.
 			if !lastWasLatin {
-				b.WriteRune(r)
+				nonLatin.WriteRune(r)
 			}
 		default:
-			b.WriteRune(r)
+			nonLatin.WriteRune(r)
 			lastWasLatin = false
 		}
 	}
+	flushNonLatin()
 
 	return strings.Join(strings.Fields(strings.ToLower(b.String())), " ")
 }

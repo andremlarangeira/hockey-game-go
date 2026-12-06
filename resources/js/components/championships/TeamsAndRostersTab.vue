@@ -112,11 +112,8 @@ function submitTeam() {
 
     if (editingTeam.value) {
         teamForm
-            .transform((data) => ({
-                ...normalizePayload(data),
-                _method: 'patch',
-            }))
-            .post(
+            .transform((data) => normalizePayload(data))
+            .patch(
                 `/campeonatos/${props.championship.id}/equipes/${editingTeam.value.id}`,
                 {
                     forceFormData: true,

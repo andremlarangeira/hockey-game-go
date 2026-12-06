@@ -1285,30 +1285,101 @@ func TestMatchStoreTimelineLimitAndFieldsLimit(t *testing.T) {
 	team := client.Create(factories.User)
 	scorer := client.Create(factories.Player.For("user", team))
 
-	buildTimeline := func(n int) []any {
+	buildTimeline := func(n int, withDetails bool) []any {
 		evTime := time.Date(2026, 5, 10, 20, 0, 0, 0, time.UTC).Format(time.RFC3339)
 		events := make([]any, n)
 		for i := range n {
-			events[i] = map[string]any{
+			ev := map[string]any{
 				"at":              evTime,
 				"type":            "pause",
 				"period":          1,
 				"elapsed_seconds": i,
 			}
+			if withDetails {
+				ev["details"] = map[string]any{
+					"motivo": "pausa",
+				}
+			}
+			events[i] = ev
 		}
 		return events
 	}
 
-	// 3000 events accepted (201 Created).
-	okPayload := makeMatchPayload(t, client, team, scorer, nil)
-	okPayload["timeline"] = buildTimeline(3000)
+	buildMaxCeilingPayload := func(timelineLen int) map[string]any {
+		baseTime := time.Date(2026, 5, 10, 20, 0, 0, 0, time.UTC)
+		homePlayers := make([]any, 100)
+		homePlayers[0] = map[string]any{
+			"id": scorer.ID, "name": scorer.Name, "jersey_number": scorer.JerseyNumber, "level": 3, "photo_url": nil,
+		}
+		for i := 1; i < 100; i++ {
+			homePlayers[i] = map[string]any{
+				"id":            int64(100000 + i),
+				"name":          fmt.Sprintf("Home %d", i),
+				"jersey_number": i + 10,
+				"level":         3,
+				"photo_url":     nil,
+			}
+		}
+
+		awayPlayers := make([]any, 100)
+		for i := range 100 {
+			awayPlayers[i] = map[string]any{
+				"id":            int64(200000 + i),
+				"name":          fmt.Sprintf("Away %d", i),
+				"jersey_number": i + 10,
+				"level":         3,
+				"photo_url":     nil,
+			}
+		}
+
+		goals := make([]any, 500)
+		for i := range 250 {
+			goals[i] = map[string]any{
+				"id":                fmt.Sprintf("gh-%d", i),
+				"team":              "home",
+				"scorer_id":         scorer.ID,
+				"scorer_name":       scorer.Name,
+				"assist_id":         nil,
+				"assist_name":       nil,
+				"period":            1,
+				"elapsed_seconds":   i,
+				"remaining_seconds": 600 - i,
+				"recorded_at":       baseTime.Add(time.Duration(i) * time.Second).Format(time.RFC3339),
+			}
+		}
+		for i := range 250 {
+			goals[250+i] = map[string]any{
+				"id":                fmt.Sprintf("ga-%d", i),
+				"team":              "away",
+				"scorer_id":         int64(200000),
+				"scorer_name":       "Away 0",
+				"assist_id":         nil,
+				"assist_name":       nil,
+				"period":            2,
+				"elapsed_seconds":   i,
+				"remaining_seconds": 600 - i,
+				"recorded_at":       baseTime.Add(time.Duration(300+i) * time.Second).Format(time.RFC3339),
+			}
+		}
+
+		payload := makeMatchPayload(t, client, team, scorer, nil)
+		payload["home_score"] = 250
+		payload["away_score"] = 250
+		payload["roster"].(map[string]any)["home"].(map[string]any)["players"] = homePlayers
+		payload["roster"].(map[string]any)["away"].(map[string]any)["players"] = awayPlayers
+		payload["goals"] = goals
+		payload["timeline"] = buildTimeline(timelineLen, true)
+		return payload
+	}
+
+	// 2000 events with details (1 key, 7 fields/event) + 500 goals + 2x100 players -> 20737 fields < 22000 -> 201 Created.
 	client.ActingAs(&team).
-		PostJSON("/partidas", okPayload).
+		PostJSON("/partidas", buildMaxCeilingPayload(2000)).
 		AssertCreated()
 
-	// 3001 events rejected by rules.MaxItems(3000) with 422 pt-BR.
+	// 2001 events rejected by rules.MaxItems(2000) with 422 pt-BR.
 	overTimelinePayload := makeMatchPayload(t, client, team, scorer, nil)
-	overTimelinePayload["timeline"] = buildTimeline(3001)
+	overTimelinePayload["timeline"] = buildTimeline(2001, true)
 	overTimelineRes := client.ActingAs(&team).
 		PostJSON("/partidas", overTimelinePayload).
 		AssertUnprocessable().
@@ -1319,13 +1390,13 @@ func TestMatchStoreTimelineLimitAndFieldsLimit(t *testing.T) {
 	if err := json.Unmarshal([]byte(overTimelineRes.Body), &errBody); err != nil {
 		t.Fatalf("unmarshal 422 body: %v", err)
 	}
-	if len(errBody.Errors["timeline"]) == 0 || !containsAll(errBody.Errors["timeline"][0], "3000") {
-		t.Fatalf("expected pt-BR MaxItems(3000) message on timeline, got %v", errBody.Errors["timeline"])
+	if len(errBody.Errors["timeline"]) == 0 || !containsAll(errBody.Errors["timeline"][0], "2000") {
+		t.Fatalf("expected pt-BR MaxItems(2000) message on timeline, got %v", errBody.Errors["timeline"])
 	}
 
-	// Over matchStoreLimits.Fields (22000): 4500 events × 5 fields = 22500+ fields -> 413 Request Entity Too Large.
+	// Over matchStoreLimits.Fields (22000): 3200 events × 7 fields/event = 22400+ fields -> 413 Request Entity Too Large.
 	overFieldsPayload := makeMatchPayload(t, client, team, scorer, nil)
-	overFieldsPayload["timeline"] = buildTimeline(4500)
+	overFieldsPayload["timeline"] = buildTimeline(3200, true)
 	client.ActingAs(&team).
 		PostJSON("/partidas", overFieldsPayload).
 		AssertStatus(http.StatusRequestEntityTooLarge)

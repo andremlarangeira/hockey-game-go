@@ -534,18 +534,25 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
 
-	// Players with identical names / mixed case to exercise SQLite BINARY vs PG collation tie-breakers.
-	pAnaUpper := client.Create(factories.Player.For("user", team), func(p *models.Player) {
-		p.Name = "Ana"
-		p.JerseyNumber = 10
-	})
+	// Seed intentionally in the "wrong" order:
+	// - "ana" BEFORE "Ana" (smaller ID for lowercase so O4 must break ties case-sensitively)
+	// - registered "Carlos" (positive ID) scored 1 goal, tying with orphan "Carlos" (negative ID, testing O3)
+	// - orphan "Zeca" seeded BEFORE "andré" so SQL ORDER BY returns Zeca first (testing O1 slices.Sort(orphanOrder))
 	pAnaLower := client.Create(factories.Player.For("user", team), func(p *models.Player) {
 		p.Name = "ana"
+		p.JerseyNumber = 10
+	})
+	pAnaUpper := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Ana"
 		p.JerseyNumber = 11
 	})
 	pBentoLower := client.Create(factories.Player.For("user", team), func(p *models.Player) {
 		p.Name = "bento"
 		p.JerseyNumber = 12
+	})
+	pCarlos := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Carlos"
+		p.JerseyNumber = 15
 	})
 
 	tieTime := time.Date(2026, 6, 10, 21, 0, 0, 0, time.UTC)
@@ -570,63 +577,95 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 		}
 	}
 
-	// Same goal/assist/points (0 each) for registered players, plus tied orphans with variant spellings.
-	// Variant spellings for "andre": "andré", "André", "ANDRÉ" -> smallest UTF-8 is "ANDRÉ".
+	// Registered pCarlos: 1 goal, 0 assists (1 pt).
+	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = &pCarlos.ID
+		g.ScorerName = pCarlos.Name
+		g.AssistID = nil
+		g.AssistName = nil
+		g.RecordedAt = tieTime
+	})
+
+	// Orphan "Zeca" seeded before "andré" (and 'Z' < 'a' in ASCII, so OrphanGoals orders "Zeca" before "andré").
+	// Orphan "Carlos" (1 goal) ties pCarlos on Points/Goals/Assists/Name, testing final ID tie-breaker (negative ID < positive ID).
+	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideAway)
+		g.ScorerID = nil
+		g.ScorerName = "Zeca"
+		g.AssistID = nil
+		g.AssistName = new("André")
+		g.RecordedAt = tieTime
+	})
+	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+		g.UserID = team.ID
+		g.Team = string(models.TeamSideHome)
+		g.ScorerID = nil
+		g.ScorerName = "Carlos"
+		g.AssistID = nil
+		g.AssistName = new("ANDRÉ")
+		g.RecordedAt = tieTime
+	})
 	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil
 		g.ScorerName = "andré"
 		g.AssistID = nil
-		g.AssistName = new("Zeca")
-		g.RecordedAt = tieTime
-	})
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
-		g.UserID = team.ID
-		g.Team = string(models.TeamSideHome)
-		g.ScorerID = nil
-		g.ScorerName = "André"
-		g.AssistID = nil
-		g.AssistName = nil
-		g.RecordedAt = tieTime
-	})
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
-		g.UserID = team.ID
-		g.Team = string(models.TeamSideAway)
-		g.ScorerID = nil
-		g.ScorerName = "ANDRÉ"
-		g.AssistID = nil
 		g.AssistName = nil
 		g.RecordedAt = tieTime
 	})
 
-	// Attendance: pAnaLower and pBentoLower never played (nil last_played_at), pAnaUpper played in both.
-	for _, m := range []models.HockeyMatch{m1, m2} {
-		client.Create(factories.MatchPlayer.For("hockey_match", m), func(mp *models.MatchPlayer) {
-			mp.UserID = team.ID
-			mp.PlayerID = &pAnaUpper.ID
-			mp.PlayerName = pAnaUpper.Name
-			mp.Team = string(models.TeamSideHome)
-			mp.Present = true
-		})
-	}
+	// Attendance: pAnaLower and pBentoLower never played (nil last_played_at);
+	// pAnaUpper and pCarlos played in m1 (m2 also has tieTime for pAnaUpper).
+	client.Create(factories.MatchPlayer.For("hockey_match", m1), func(mp *models.MatchPlayer) {
+		mp.UserID = team.ID
+		mp.PlayerID = &pAnaUpper.ID
+		mp.PlayerName = pAnaUpper.Name
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+	client.Create(factories.MatchPlayer.For("hockey_match", m2), func(mp *models.MatchPlayer) {
+		mp.UserID = team.ID
+		mp.PlayerID = &pAnaUpper.ID
+		mp.PlayerName = pAnaUpper.Name
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
+	client.Create(factories.MatchPlayer.For("hockey_match", m1), func(mp *models.MatchPlayer) {
+		mp.UserID = team.ID
+		mp.PlayerID = &pCarlos.ID
+		mp.PlayerName = pCarlos.Name
+		mp.Team = string(models.TeamSideHome)
+		mp.Present = true
+	})
 
 	// 1) Ranking deterministic order and deterministic orphan display name + IDs.
+	// Sorted orphan keys: "andre" (-1, "ANDRÉ", 3 pts), "carlos" (-2, "Carlos", 1 pt), "zeca" (-3, "Zeca", 1 pt).
 	rankPlayers := client.ActingAs(&team).Get("/estatisticas").AssertOK().Prop[[]map[string]any]("players")
-	if len(rankPlayers) != 5 {
-		t.Fatalf("expected 5 ranking rows, got %d (%v)", len(rankPlayers), rankPlayers)
+	if len(rankPlayers) != 7 {
+		t.Fatalf("expected 7 ranking rows, got %d (%v)", len(rankPlayers), rankPlayers)
 	}
 	if rankPlayers[0]["name"] != "ANDRÉ" || int64(rankPlayers[0]["id"].(float64)) != -1 {
-		t.Fatalf("expected deterministic orphan row {name: ANDRÉ, id: -1}, got %v", rankPlayers[0])
+		t.Fatalf("expected deterministic orphan row 0 {name: ANDRÉ, id: -1}, got %v", rankPlayers[0])
 	}
-	if rankPlayers[1]["name"] != "Zeca" || int64(rankPlayers[1]["id"].(float64)) != -2 {
-		t.Fatalf("expected deterministic orphan row {name: Zeca, id: -2}, got %v", rankPlayers[1])
+	// Tied at 1 pt with identical name "Carlos": orphan (-2) MUST precede registered pCarlos (positive ID) -> kills O3.
+	if rankPlayers[1]["name"] != "Carlos" || int64(rankPlayers[1]["id"].(float64)) != -2 {
+		t.Fatalf("expected deterministic orphan row 1 {name: Carlos, id: -2} before registered Carlos, got %v", rankPlayers[1])
 	}
-	// Tied registered players (0 pts): "Ana" (pAnaUpper) -> "ana" (pAnaLower) -> "bento" (pBentoLower).
+	if int64(rankPlayers[2]["id"].(float64)) != pCarlos.ID {
+		t.Fatalf("expected registered Carlos (id=%d) at row 2, got %v", pCarlos.ID, rankPlayers[2])
+	}
+	if rankPlayers[3]["name"] != "Zeca" || int64(rankPlayers[3]["id"].(float64)) != -3 {
+		t.Fatalf("expected deterministic orphan row 3 {name: Zeca, id: -3}, got %v", rankPlayers[3])
+	}
+	// Tied registered players (0 pts): "Ana" (pAnaUpper, larger ID) MUST precede "ana" (pAnaLower, smaller ID) -> kills O4.
 	gotZeroPts := []int64{
-		int64(rankPlayers[2]["id"].(float64)),
-		int64(rankPlayers[3]["id"].(float64)),
 		int64(rankPlayers[4]["id"].(float64)),
+		int64(rankPlayers[5]["id"].(float64)),
+		int64(rankPlayers[6]["id"].(float64)),
 	}
 	wantZeroPts := []int64{pAnaUpper.ID, pAnaLower.ID, pBentoLower.ID}
 	for i := range wantZeroPts {
@@ -642,8 +681,9 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 		int64(attPlayers[0]["id"].(float64)),
 		int64(attPlayers[1]["id"].(float64)),
 		int64(attPlayers[2]["id"].(float64)),
+		int64(attPlayers[3]["id"].(float64)),
 	}
-	wantAttIDs := []int64{pAnaUpper.ID, pAnaLower.ID, pBentoLower.ID}
+	wantAttIDs := []int64{pAnaUpper.ID, pAnaLower.ID, pBentoLower.ID, pCarlos.ID}
 	for i := range wantAttIDs {
 		if gotAttIDs[i] != wantAttIDs[i] {
 			t.Fatalf("attendance.players order = %v, want %v", gotAttIDs, wantAttIDs)
@@ -654,8 +694,9 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 		int64(missing[0]["id"].(float64)),
 		int64(missing[1]["id"].(float64)),
 		int64(missing[2]["id"].(float64)),
+		int64(missing[3]["id"].(float64)),
 	}
-	wantMissingIDs := []int64{pAnaLower.ID, pBentoLower.ID, pAnaUpper.ID}
+	wantMissingIDs := []int64{pAnaLower.ID, pBentoLower.ID, pAnaUpper.ID, pCarlos.ID}
 	for i := range wantMissingIDs {
 		if gotMissingIDs[i] != wantMissingIDs[i] {
 			t.Fatalf("attendance.missing order = %v, want %v", gotMissingIDs, wantMissingIDs)
@@ -666,5 +707,46 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 	matchItems := client.ActingAs(&team).Get("/partidas").AssertOK().Prop[[]map[string]any]("matches")
 	if len(matchItems) != 2 || int64(matchItems[0]["id"].(float64)) != m2.ID || int64(matchItems[1]["id"].(float64)) != m1.ID {
 		t.Fatalf("expected matches ordered [%d, %d] on timestamp tie, got %v", m2.ID, m1.ID, matchItems)
+	}
+}
+
+func TestStatsAttendanceNeverPlayedCaseTieBreaker(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+
+	// Create in exact order ana, Bento, Ana with zero matches.
+	p1 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "ana"
+		p.JerseyNumber = 10
+	})
+	p2 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Bento"
+		p.JerseyNumber = 11
+	})
+	p3 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		p.Name = "Ana"
+		p.JerseyNumber = 12
+	})
+
+	res := client.ActingAs(&team).
+		Get("/estatisticas?aba=presenca").
+		AssertOK().
+		AssertInertia("stats/Index")
+
+	wantNames := []string{"Ana", "ana", "Bento"}
+	wantIDs := []int64{p3.ID, p1.ID, p2.ID}
+
+	for _, propKey := range []string{"attendance.players", "attendance.missing"} {
+		rows := res.Prop[[]map[string]any](propKey)
+		if len(rows) != len(wantNames) {
+			t.Fatalf("%s len = %d, want %d", propKey, len(rows), len(wantNames))
+		}
+		for i := range wantNames {
+			gotName, _ := rows[i]["name"].(string)
+			gotID := int64(rows[i]["id"].(float64))
+			if gotName != wantNames[i] || gotID != wantIDs[i] {
+				t.Fatalf("%s[%d] = {id:%d, name:%q}, want {id:%d, name:%q}", propKey, i, gotID, gotName, wantIDs[i], wantNames[i])
+			}
+		}
 	}
 }

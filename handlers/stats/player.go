@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"go.laravel.com/inertia"
+	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
 	"app/models"
@@ -110,12 +111,24 @@ func ShowPlayer(r *web.Request) *web.Response {
 		LastMatchAt:   cardStats.LastMatchAt,
 	}
 
+	publicLink := map[string]any{
+		"enabled": false,
+		"url":     nil,
+	}
+	if player.PublicEnabledAt != nil && player.PublicTokenEnc != nil && player.PublicTokenEnc.Value != "" {
+		publicURL, err := urls.Route(r, "public.players.show", "token", player.PublicTokenEnc.Value)
+		if err != nil {
+			return web.Fail(err)
+		}
+		publicLink = map[string]any{
+			"enabled": true,
+			"url":     publicURL,
+		}
+	}
+
 	return inertia.Render("stats/Player", inertia.Props{
-		"player": profile,
-		"public_link": map[string]any{
-			"enabled": false,
-			"url":     nil,
-		},
+		"player":         profile,
+		"public_link":    publicLink,
 		"matches":        paginator,
 		"trend":          trend,
 		"period":         period,

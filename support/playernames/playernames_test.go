@@ -25,13 +25,50 @@ func TestNormalizeName(t *testing.T) {
 		{"LÉO ARQUIVADO", "leo arquivado"},
 		{"Jogador Removido", "jogador removido"},
 		{"Straße", "strasse"},
-		{"カ\u3099", "カ\u3099"},
+		{"カ\u3099", "ガ"},
 	}
 
 	for _, tc := range cases {
 		if got := NormalizeName(tc.in); got != tc.want {
 			t.Errorf("NormalizeName(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestNormalizeNameStripsFormatCharsAndNormalizesNonLatinNFC(t *testing.T) {
+	cases := []struct {
+		name string
+		a    string
+		b    string
+		want string
+	}{
+		{"zero-width space U+200B", "An\u200Ba", "Ana", "ana"},
+		{"zero-width joiner U+200D", "An\u200Da", "Ana", "ana"},
+		{"zero-width non-joiner U+200C", "An\u200Ca", "Ana", "ana"},
+		{"soft hyphen U+00AD", "An\u00ADa", "Ana", "ana"},
+		{"BOM U+FEFF", "\uFEFFAna", "Ana", "ana"},
+		{"bidi controls U+202A-202E", "\u202AAn\u202Ea\u202C", "Ana", "ana"},
+		{"cyrillic й NFC vs NFD", "\u0439", "\u0438\u0306", "й"},
+		{"cyrillic Й uppercase vs NFD", "Й", "И\u0306", "й"},
+		{"hangul 한 NFC vs NFD", "\uD55C", "\u1112\u1161\u11AB", "한"},
+		{"mixed invisible + latin + non-latin NFD", "\uFEFFAndré \u200B\u0438\u0306 \u1112\u1161\u11AB", "andre й 한", "andre й 한"},
+		{"only Cf chars collapses to empty", "\u200B\u200D\uFEFF\u00AD", "   ", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotA := NormalizeName(tc.a)
+			gotB := NormalizeName(tc.b)
+			if gotA != tc.want {
+				t.Errorf("NormalizeName(%q) = %q, want %q", tc.a, gotA, tc.want)
+			}
+			if gotB != tc.want {
+				t.Errorf("NormalizeName(%q) = %q, want %q", tc.b, gotB, tc.want)
+			}
+			if gotA != gotB {
+				t.Errorf("mismatch between %q (%q) and %q (%q)", tc.a, gotA, tc.b, gotB)
+			}
+		})
 	}
 }
 

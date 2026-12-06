@@ -103,7 +103,7 @@ DEMO_SEED_ALLOW="true" \
 DEMO_SEED_PASSWORD="$DEMO_PASSWORD_VALUE" \
 "$BIN_PATH" db:seed demo --force >/dev/null
 
-for script in smoke.mjs recursos.mjs offline.mjs; do
+for script in smoke.mjs recursos.mjs offline.mjs public.mjs; do
     name="${script%.mjs}"
     db_file="$TMP_DIR/${name}.sqlite"
     public_root="$TMP_DIR/public-${name}"
@@ -149,4 +149,4 @@ for script in smoke.mjs recursos.mjs offline.mjs; do
     stop_server
 done
 
-echo "E2E 3/3 concluído com sucesso."
+echo "E2E 4/4 concluído com sucesso."
