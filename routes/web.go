@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/draw"
 	"app/handlers/players"
 	"app/handlers/registrations"
 	"app/handlers/security"
@@ -69,6 +70,8 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		route.Patch("/time", team.Update).Limits(uploadRouteLimits).Name("team.update")
 
 		route.Get("/sessao/estado", sessionstate.Show).Name("session.state")
+		route.Get("/sorteio", draw.Index).Name("draw.index")
+		route.Post("/sorteio", draw.Store).Name("draw.store")
 
 		route.Get("/settings", func(*web.Request) *web.Response {
 			return web.RedirectRoute("team.edit")

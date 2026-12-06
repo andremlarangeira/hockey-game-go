@@ -81,12 +81,14 @@ const first = balancedDraw(players(14), 'players', 4, seeded());
 const second = balancedDraw(players(14), 'players', 4, seeded());
 assert.deepEqual(second, first, 'um RNG injetado torna o sorteio reproduzível');
 
-const phpScenarios = JSON.parse(
-    execFileSync('php', [`${cwd}/tests/Unit/balancedDrawFixture.php`, cwd], {
-        encoding: 'utf8',
-    }),
+// Golden gerado uma vez a partir da referencia historica (31ae9f0), sem runtime PHP.
+const goldenScenarios = JSON.parse(
+    readFileSync(
+        `${cwd}/tests/testdata/balanced_draw_golden.json`,
+        'utf8',
+    ),
 );
-for (const scenario of phpScenarios) {
+for (const scenario of goldenScenarios) {
     let state = scenario.seed;
     const random = (min, max) => {
         state = (state * 73 + 19) % 1000003;
@@ -95,7 +97,7 @@ for (const scenario of phpScenarios) {
     assert.deepEqual(
         balancedDraw(scenario.players, scenario.mode, scenario.size, random),
         scenario.result,
-        `PHP e TypeScript concordam: ${scenario.mode}/${scenario.size}/${scenario.seed}`,
+        `Golden e TypeScript concordam: ${scenario.mode}/${scenario.size}/${scenario.seed}`,
     );
 }
 

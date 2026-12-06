@@ -21,6 +21,7 @@ const (
 	PlayerRestoredMessage     = "Jogador restaurado."
 	TeamUpdatedMessage        = "Time atualizado. As cores já estão valendo."
 	PlayerJerseyUniqueMessage = "Já existe um jogador com esse número."
+	DrawMinPlayersMessage     = "Marque pelo menos 2 jogadores presentes para sortear."
 )
 
 func Required() rule.Check {
@@ -89,4 +90,8 @@ func CurrentPassword() auth.CurrentPasswordRule {
 
 func Unique[T any](column ...string) model.UniqueRule[T] {
 	return model.Unique[T](column...).Message("Este :attribute já está em uso.")
+}
+
+func In[T rule.Scalar](values ...T) rule.Check {
+	return rule.In(values...).Message("O valor selecionado para :attribute é inválido.")
 }

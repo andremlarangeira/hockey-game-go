@@ -28,6 +28,7 @@ const {
     championshipQueueKey,
     enqueueChampionshipEvent,
     enqueueMatch,
+    extractHttpError,
     extractMatchError,
     flushChampionshipQueue,
     flushQueue,
@@ -459,4 +460,51 @@ assert.equal(loadChampionshipQueue(champStorage, 7).length, 0);
 assert.equal(
     champStorage.getItem(championshipQueueKey(7)),
     '[]',
+);
+
+// 8. Mapeamento de 419/429/401/422 via extractHttpError (reutilizado em draw/Index.vue)
+const drawFallback = (status) => {
+    if (status === 401 || status === 419) {
+        return 'Sua sessão expirou. Recarregue a página e tente novamente.';
+    }
+    if (status === 429) {
+        return 'Muitas tentativas. Aguarde um instante e tente de novo.';
+    }
+    return 'Não foi possível sortear.';
+};
+
+assert.equal(
+    extractHttpError({ message: 'CSRF token mismatch.' }, 419, drawFallback),
+    'Sua sessão expirou. Recarregue a página e tente novamente.',
+);
+assert.equal(
+    extractHttpError({ message: 'Page Expired' }, 419, drawFallback),
+    'Sua sessão expirou. Recarregue a página e tente novamente.',
+);
+assert.equal(
+    extractHttpError({ message: 'Too Many Attempts.' }, 429, drawFallback),
+    'Muitas tentativas. Aguarde um instante e tente de novo.',
+);
+assert.equal(
+    extractHttpError({ message: 'Unauthenticated.' }, 401, drawFallback),
+    'Sua sessão expirou. Recarregue a página e tente novamente.',
+);
+assert.equal(
+    extractHttpError(
+        {
+            message: 'São necessários jogadores para pelo menos 2 equipes completas.',
+            errors: {
+                size: [
+                    'São necessários jogadores para pelo menos 2 equipes completas.',
+                ],
+            },
+        },
+        422,
+        drawFallback,
+    ),
+    'São necessários jogadores para pelo menos 2 equipes completas.',
+);
+assert.equal(
+    extractHttpError(null, 500, drawFallback),
+    'Não foi possível sortear.',
 );

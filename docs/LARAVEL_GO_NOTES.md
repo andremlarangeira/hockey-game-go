@@ -195,3 +195,18 @@ npm run test:inertia-page
    - **LACUNA/Desvio — `rule.Image()` rejeita SVG:** Por segurança (prevenção de XSS), `go.laravel.com/validation/rule.Image` não aceita SVG; `settings/Team.vue` já restringia o `<input>` para PNG/JPEG/WEBP.
    - **Desvio deliberado (D9) — E-mail do time em lowercase:** `team.UpdateTeamInput` aplica `transform:"lowercase"` no campo `email` (o PHP preservava maiúsculas informadas pelo usuário), mantendo consistência com `Login` e `Register`.
    - **Paridade PHP `PlayerRequest` (`1..5` vs UI `0.5`):** O backend PHP (`app/Http/Requests/PlayerRequest.php`) valida `level` em `between:1,5` com `multiple_of:0.5` (apesar de `StarRating.vue` exibir botão `0.5`); o handler Go mantém a paridade 1:1 `1..5`.
+
+---
+
+## Regras e Convenções da Fase 4 (Sorteio Equilibrado)
+
+1. **Pacote puro `app/draw` + `app/support/teamcolors`:**
+   - `draw/` e `support/teamcolors/` não importam `go.laravel.com` nem `app/models` (verificado por AST em `TestDrawPackageHasNoLaravelImports`).
+   - Como `support/playerstats.go` importa `go.laravel.com/validation` e `app/models`, a lógica pura de cores (`DrawPalette`, `ReadableText`, `AdjustForLightText`, `IsValidHex`, `NormalizeHex`, `Contrast`) foi extraída para `support/teamcolors/`. `support/teamcolors.go` delega para `support/teamcolors`, preservando `support.DefaultPrimary` (`#166534`) e o fallback de `support.AdjustForLightText` usado no tema CSS da Fase 1, enquanto `teamcolors.AdjustForLightText("invalida")` mantém paridade 1:1 com o PHP (`#2563eb`).
+   - `draw.Draw` recebe `rnd func(min, max int) int`: quando `nil`, gera inteiros uniformes em `[min, max]` via `crypto/rand.Int` (sem viés de módulo); nos testes do golden (`tests/testdata/balanced_draw_golden.json`), recebe o LCG determinístico `(state*73+19)%1000003`.
+   - A ordenação dos participantes usa `slices.SortStableFunc` para preservar exatamente a ordem de empates do `arsort` (PHP 8+) e `Array.prototype.sort` (TypeScript), garantindo paridade exata nos 5 cenários do golden e no `npm run test:balanced-draw` (agora sem PHP).
+
+2. **`handlers/draw`, sessão e CSRF/419/429 no frontend:**
+   - `GET /sorteio` (`draw.Index`) e `POST /sorteio` (`draw.Store`) leem apenas jogadores ativos (`archived_at IS NULL`) e `present = true` do tenant via `tenancy.Query`, ordenados por `name`.
+   - `draw.Store` valida `mode` (`required`, `in:players,teams`) e `size` (`required`, `between:1,30`) com mensagens pt-BR (`rules.In`, `rules.BetweenInt`), devolve `422` em `errors.size` para `draw.InvalidArgumentError`, e grava `draw_mode`/`draw_size` na sessão apenas em caso de sucesso (`r.Session().Value[T]` / `r.Session().Put`).
+   - No frontend (`resources/js/pages/draw/Index.vue`), o `fetch('/sorteio')` envia `credentials: 'same-origin'` e prioriza o cookie `XSRF-TOKEN` em `X-XSRF-TOKEN` (com fallback para `<meta name="csrf-token">` em `X-CSRF-TOKEN`), evitando token desatualizado na meta tag após navegação SPA de login. Respostas `419` e `429` são mapeadas para mensagens pt-BR reutilizando `extractHttpError` de `resources/js/lib/matchQueue.ts`.

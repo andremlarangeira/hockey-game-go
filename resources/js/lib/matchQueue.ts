@@ -110,7 +110,26 @@ export function defaultHttpErrorMessage(status: number): string {
     return 'Não foi possível enviar a partida.';
 }
 
-export function extractMatchError(
+const GENERIC_ENGLISH_HTTP_MESSAGES = new Set([
+    'the given data was invalid.',
+    'unprocessable content',
+    'unprocessable entity',
+    'server error',
+    'too many attempts.',
+    'too many attempts',
+    'too many requests.',
+    'too many requests',
+    'csrf token mismatch.',
+    'csrf token mismatch',
+    'page expired',
+    'page expired.',
+    'unauthenticated.',
+    'unauthenticated',
+    'this action is unauthorized.',
+    'not found',
+]);
+
+export function extractHttpError(
     data:
         | {
               message?: string;
@@ -119,6 +138,7 @@ export function extractMatchError(
         | null
         | undefined,
     status: number,
+    fallbackForStatus: (status: number) => string,
 ): string {
     if (data?.errors && typeof data.errors === 'object') {
         const messages: string[] = [];
@@ -140,23 +160,25 @@ export function extractMatchError(
 
     if (typeof data?.message === 'string' && data.message.trim() !== '') {
         const msg = data.message.trim();
-        const genericEnglish = [
-            'The given data was invalid.',
-            'Unprocessable Content',
-            'Unprocessable Entity',
-            'Server Error',
-            'Too Many Attempts.',
-            'CSRF token mismatch.',
-            'Unauthenticated.',
-            'This action is unauthorized.',
-            'Not Found',
-        ];
-        if (!genericEnglish.includes(msg)) {
+        if (!GENERIC_ENGLISH_HTTP_MESSAGES.has(msg.toLowerCase())) {
             return msg;
         }
     }
 
-    return defaultHttpErrorMessage(status);
+    return fallbackForStatus(status);
+}
+
+export function extractMatchError(
+    data:
+        | {
+              message?: string;
+              errors?: Record<string, string[] | string>;
+          }
+        | null
+        | undefined,
+    status: number,
+): string {
+    return extractHttpError(data, status, defaultHttpErrorMessage);
 }
 
 export function loadQueue(

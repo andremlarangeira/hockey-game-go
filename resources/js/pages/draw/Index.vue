@@ -7,6 +7,7 @@ import {
     readableText,
 } from '@/lib/balancedDraw';
 import { load, reconcile, save as saveDraw } from '@/lib/drawStorage';
+import { extractHttpError } from '@/lib/matchQueue';
 import { loadPlayers } from '@/lib/offlineStorage';
 import type { DrawResult, DrawTeam, Player } from '@/types/hockey';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
@@ -160,6 +161,31 @@ watch(
     },
 );
 
+function readXsrfCookie(): string {
+    const prefix = 'XSRF-TOKEN=';
+    for (const part of document.cookie.split(';')) {
+        const trimmed = part.trim();
+        if (trimmed.startsWith(prefix)) {
+            try {
+                return decodeURIComponent(trimmed.slice(prefix.length));
+            } catch {
+                return trimmed.slice(prefix.length);
+            }
+        }
+    }
+    return '';
+}
+
+function drawHttpErrorMessage(status: number): string {
+    if (status === 401 || status === 419) {
+        return 'Sua sessão expirou. Recarregue a página e tente novamente.';
+    }
+    if (status === 429) {
+        return 'Muitas tentativas. Aguarde um instante e tente de novo.';
+    }
+    return 'Não foi possível sortear.';
+}
+
 async function draw() {
     loading.value = true;
     error.value = '';
@@ -181,24 +207,34 @@ async function draw() {
             toast.success('Equipes sorteadas!');
             return;
         }
+        const xsrf = readXsrfCookie();
         const csrf =
             document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
                 ?.content ?? '';
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+        };
+        if (xsrf) {
+            headers['X-XSRF-TOKEN'] = xsrf;
+        } else if (csrf) {
+            headers['X-CSRF-TOKEN'] = csrf;
+        }
         const response = await fetch('/sorteio', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': csrf,
-                Accept: 'application/json',
-            },
+            credentials: 'same-origin',
+            headers,
             body: JSON.stringify({ mode: mode.value, size: size.value }),
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => null);
         if (!response.ok) {
+            if (response.status === 419 || response.status === 429) {
+                error.value = drawHttpErrorMessage(response.status);
+                return;
+            }
             error.value =
-                data.errors?.size?.[0] ||
-                data.message ||
-                'Não foi possível sortear.';
+                data?.errors?.size?.[0] ||
+                extractHttpError(data, response.status, drawHttpErrorMessage);
             return;
         }
         const result = data as DrawResult;
