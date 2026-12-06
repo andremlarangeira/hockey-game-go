@@ -11,6 +11,7 @@ func TestValidateAppURL(t *testing.T) {
 		"https://hockey.example.test",
 		"https://hockey.example.test/",
 		"http://app.naquadra.com:8080",
+		"https://127.example.com",
 	}
 	for _, raw := range validProd {
 		got, err := ValidateAppURL(raw, true)
@@ -39,10 +40,19 @@ func TestValidateAppURL(t *testing.T) {
 
 	loopbacks := []string{
 		"http://localhost",
+		"http://localhost.",
 		"http://localhost:8000",
 		"http://sub.localhost",
+		"http://sub.localhost.",
 		"http://127.0.0.1:8000",
+		"http://127.1",
+		"http://127.0.1",
+		"http://0",
+		"http://2130706433",
+		"http://0x7f000001",
+		"http://0177.0.0.1",
 		"http://[::1]:8000",
+		"http://[::ffff:127.0.0.1]",
 		"http://0.0.0.0:8000",
 	}
 	for _, raw := range loopbacks {

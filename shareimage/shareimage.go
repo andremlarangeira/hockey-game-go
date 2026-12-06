@@ -606,9 +606,6 @@ func drawCenteredText(dst *image.RGBA, face font.Face, col color.RGBA, text stri
 	}
 	w := font.MeasureString(face, fitted).Ceil()
 	x := centerX - w/2
-	if x < 20 {
-		x = 20
-	}
 	if x+w > Width-20 {
 		x = Width - 20 - w
 	}

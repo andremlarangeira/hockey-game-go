@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/config"
@@ -46,15 +47,68 @@ func ValidateAppURL(raw string, requireNonLoopback bool) (string, error) {
 	}
 
 	if requireNonLoopback {
-		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		normalizedHost := strings.TrimRight(host, ".")
+		if normalizedHost == "" || normalizedHost == "localhost" || strings.HasSuffix(normalizedHost, ".localhost") {
 			return "", ErrInvalidAppURL
 		}
-		if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		if ip := net.ParseIP(normalizedHost); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+			return "", ErrInvalidAppURL
+		}
+		if ip := parseLegacyIPv4(normalizedHost); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
 			return "", ErrInvalidAppURL
 		}
 	}
 
 	return strings.TrimRight(trimmed, "/"), nil
+}
+
+// parseLegacyIPv4 parses shorthand/non-canonical IPv4 host literals accepted by POSIX inet_aton
+// (e.g., 127.1, 127.0.1, 2130706433, 0x7f000001, 0177.0.0.1) so loopback checks cannot be bypassed.
+func parseLegacyIPv4(host string) net.IP {
+	parts := strings.Split(host, ".")
+	if len(parts) < 1 || len(parts) > 4 {
+		return nil
+	}
+	vals := make([]uint64, len(parts))
+	for i, part := range parts {
+		if part == "" || strings.ContainsAny(part, "+-_") {
+			return nil
+		}
+		base := 10
+		digits := part
+		if strings.HasPrefix(part, "0x") || strings.HasPrefix(part, "0X") {
+			if len(part) <= 2 {
+				return nil
+			}
+			base = 16
+			digits = part[2:]
+		} else if len(part) > 1 && part[0] == '0' {
+			base = 8
+			digits = part[1:]
+		}
+		v, err := strconv.ParseUint(digits, base, 64)
+		if err != nil {
+			return nil
+		}
+		vals[i] = v
+	}
+
+	for i := 0; i < len(vals)-1; i++ {
+		if vals[i] > 255 {
+			return nil
+		}
+	}
+	lastShift := 8 * (5 - len(vals))
+	if vals[len(vals)-1] >= (1 << lastShift) {
+		return nil
+	}
+
+	var addr uint32
+	for i := 0; i < len(vals)-1; i++ {
+		addr |= uint32(vals[i]) << (8 * (3 - i))
+	}
+	addr |= uint32(vals[len(vals)-1])
+	return net.IPv4(byte(addr>>24), byte(addr>>16), byte(addr>>8), byte(addr))
 }
 
 // anchorRouteURL fails closed whenever appURL or raw cannot be parsed,

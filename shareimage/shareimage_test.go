@@ -417,6 +417,16 @@ func TestDrawCenteredTextClampsMinXAndMaxX(t *testing.T) {
 	if drawn := countNonBackgroundPixels(dst, image.Rect(Width-120, 140, Width-20, 220), ColorNavy); drawn == 0 {
 		t.Fatal("expected clamped text pixels ending at x <= Width-20")
 	}
+
+	// Text wider than Width-40 pushed left by right-clamp must still clamp x >= 20.
+	fillRect(dst, image.Rect(0, 0, Width, Height), ColorNavy)
+	drawCenteredText(dst, faces.barlow42, ColorWhite, strings.Repeat("W", 50), Width/2, 205, Width+100)
+	if leaked := countNonBackgroundPixels(dst, image.Rect(0, 140, 20, 220), ColorNavy); leaked != 0 {
+		t.Fatalf("expected 0 pixels in left margin [0,20) for oversized text, got %d", leaked)
+	}
+	if drawn := countNonBackgroundPixels(dst, image.Rect(20, 140, 120, 220), ColorNavy); drawn == 0 {
+		t.Fatal("expected oversized text to start at clamped x >= 20")
+	}
 }
 
 func TestRenderMatchDrawsAtMostThreeScorers(t *testing.T) {

@@ -3,7 +3,13 @@ package shareimage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
+	"math"
+	"reflect"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -246,5 +252,266 @@ func TestRendererLRUCacheHitAndBudget(t *testing.T) {
 	}
 	if r.RenderCount() != beforeCount+1 {
 		t.Fatalf("expected evicted d2 to trigger re-render, RenderCount=%d want %d", r.RenderCount(), beforeCount+1)
+	}
+}
+
+func TestETagChangesForEveryFieldAndLayoutVersion(t *testing.T) {
+	baseMatch := MatchData{
+		HomeName:  "Verdes",
+		HomeColor: "#166534",
+		HomeScore: 2,
+		AwayName:  "Azuis",
+		AwayColor: "#2563eb",
+		AwayScore: 1,
+		DateLabel: "06/12/2026 09:00",
+		Scorers:   []string{"João", "Pedro"},
+	}
+	baseMatchHash := MatchHash(baseMatch)
+	baseMatchETag := MatchETag(baseMatch)
+
+	matchType := reflect.TypeOf(MatchData{})
+	for i := range matchType.NumField() {
+		field := matchType.Field(i)
+		t.Run("MatchData."+field.Name, func(t *testing.T) {
+			mut := baseMatch
+			mut.Scorers = append([]string(nil), baseMatch.Scorers...)
+
+			fv := reflect.ValueOf(&mut).Elem().Field(i)
+			switch fv.Kind() {
+			case reflect.String:
+				fv.SetString(fv.String() + "_mut")
+			case reflect.Int:
+				fv.SetInt(fv.Int() + 1)
+			case reflect.Slice:
+				if fv.Type().Elem().Kind() != reflect.String {
+					t.Fatalf("unhandled slice element type %s on MatchData.%s", fv.Type(), field.Name)
+				}
+				fv.Set(reflect.Append(fv, reflect.ValueOf("Extra")))
+			default:
+				t.Fatalf("unhandled field kind %s on MatchData.%s", fv.Kind(), field.Name)
+			}
+
+			if MatchHash(mut) == baseMatchHash {
+				t.Fatalf("mutating MatchData.%s did not change MatchHash", field.Name)
+			}
+			if MatchETag(mut) == baseMatchETag {
+				t.Fatalf("mutating MatchData.%s did not change MatchETag", field.Name)
+			}
+		})
+	}
+
+	ppg := 1.5
+	last := "06/12/2026 09:00"
+	basePlayer := PlayerData{
+		Name:           "André",
+		JerseyNumber:   10,
+		Level:          4.5,
+		Archived:       false,
+		Games:          4,
+		Goals:          3,
+		Assists:        3,
+		Points:         6,
+		PointsPerGame:  &ppg,
+		Frequency:      80.0,
+		LastMatchAt:    &last,
+		PrimaryColor:   "#166534",
+		SecondaryColor: "#f59e0b",
+	}
+	basePlayerHash := PlayerHash(basePlayer)
+	basePlayerETag := PlayerETag(basePlayer)
+
+	playerType := reflect.TypeOf(PlayerData{})
+	for i := range playerType.NumField() {
+		field := playerType.Field(i)
+		t.Run("PlayerData."+field.Name, func(t *testing.T) {
+			mut := basePlayer
+			ppgCopy := ppg
+			lastCopy := last
+			mut.PointsPerGame = &ppgCopy
+			mut.LastMatchAt = &lastCopy
+
+			fv := reflect.ValueOf(&mut).Elem().Field(i)
+			switch fv.Kind() {
+			case reflect.String:
+				fv.SetString(fv.String() + "_mut")
+			case reflect.Int:
+				fv.SetInt(fv.Int() + 1)
+			case reflect.Float64:
+				fv.SetFloat(fv.Float() + 0.5)
+			case reflect.Bool:
+				fv.SetBool(!fv.Bool())
+			case reflect.Pointer:
+				switch fv.Type().Elem().Kind() {
+				case reflect.Float64:
+					v := fv.Elem().Float() + 1.25
+					fv.Set(reflect.ValueOf(&v))
+					if PlayerHash(mut) == basePlayerHash {
+						t.Fatalf("mutating *float64 PlayerData.%s value did not change PlayerHash", field.Name)
+					}
+					fv.Set(reflect.Zero(fv.Type()))
+				case reflect.String:
+					s := fv.Elem().String() + "_mut"
+					fv.Set(reflect.ValueOf(&s))
+					if PlayerHash(mut) == basePlayerHash {
+						t.Fatalf("mutating *string PlayerData.%s value did not change PlayerHash", field.Name)
+					}
+					fv.Set(reflect.Zero(fv.Type()))
+				default:
+					t.Fatalf("unhandled pointer field type %s on PlayerData.%s", fv.Type(), field.Name)
+				}
+			default:
+				t.Fatalf("unhandled field kind %s on PlayerData.%s", fv.Kind(), field.Name)
+			}
+
+			if PlayerHash(mut) == basePlayerHash {
+				t.Fatalf("mutating PlayerData.%s did not change PlayerHash", field.Name)
+			}
+			if PlayerETag(mut) == basePlayerETag {
+				t.Fatalf("mutating PlayerData.%s did not change PlayerETag", field.Name)
+			}
+		})
+	}
+
+	// Verify LayoutVersion is included in both MatchHash and PlayerHash.
+	expectedMatchWithVersion := func(version string) string {
+		h := sha256.New()
+		writeStr := func(s string) {
+			var b [4]byte
+			binary.BigEndian.PutUint32(b[:], uint32(len(s)))
+			_, _ = h.Write(b[:])
+			_, _ = h.Write([]byte(s))
+		}
+		writeI := func(v int) {
+			var b [8]byte
+			binary.BigEndian.PutUint64(b[:], uint64(int64(v)))
+			_, _ = h.Write(b[:])
+		}
+		writeStr("match:" + version)
+		writeStr("")
+		writeStr("")
+		writeI(0)
+		writeStr("")
+		writeStr("")
+		writeI(0)
+		writeStr("")
+		writeI(0)
+		return hex.EncodeToString(h.Sum(nil)[:16])
+	}
+	expectedPlayerWithVersion := func(version string) string {
+		h := sha256.New()
+		writeStr := func(s string) {
+			var b [4]byte
+			binary.BigEndian.PutUint32(b[:], uint32(len(s)))
+			_, _ = h.Write(b[:])
+			_, _ = h.Write([]byte(s))
+		}
+		writeI := func(v int) {
+			var b [8]byte
+			binary.BigEndian.PutUint64(b[:], uint64(int64(v)))
+			_, _ = h.Write(b[:])
+		}
+		writeF := func(v float64) {
+			var b [8]byte
+			binary.BigEndian.PutUint64(b[:], math.Float64bits(v))
+			_, _ = h.Write(b[:])
+		}
+		writeStr("player:" + version)
+		writeStr("")
+		writeI(0)
+		writeF(0)
+		_, _ = h.Write([]byte{0})
+		writeI(0)
+		writeI(0)
+		writeI(0)
+		writeI(0)
+		_, _ = h.Write([]byte{0})
+		writeF(0)
+		_, _ = h.Write([]byte{0})
+		writeStr("")
+		writeStr("")
+		return hex.EncodeToString(h.Sum(nil)[:16])
+	}
+
+	if got := MatchHash(MatchData{}); got != expectedMatchWithVersion(LayoutVersion) {
+		t.Fatalf("MatchHash(zero) = %q, want %q", got, expectedMatchWithVersion(LayoutVersion))
+	}
+	if MatchHash(MatchData{}) == expectedMatchWithVersion("") || MatchHash(MatchData{}) == expectedMatchWithVersion("v1") {
+		t.Fatal("MatchHash did not incorporate LayoutVersion")
+	}
+	if got := PlayerHash(PlayerData{}); got != expectedPlayerWithVersion(LayoutVersion) {
+		t.Fatalf("PlayerHash(zero) = %q, want %q", got, expectedPlayerWithVersion(LayoutVersion))
+	}
+	if PlayerHash(PlayerData{}) == expectedPlayerWithVersion("") || PlayerHash(PlayerData{}) == expectedPlayerWithVersion("v1") {
+		t.Fatal("PlayerHash did not incorporate LayoutVersion")
+	}
+}
+
+func TestPNGLRUEnforces128EntryLimit(t *testing.T) {
+	if DefaultCacheMaxEntries != 128 {
+		t.Fatalf("DefaultCacheMaxEntries = %d, want 128", DefaultCacheMaxEntries)
+	}
+
+	// Generous byte budget (10 MiB) so only the 128-entry cap triggers eviction.
+	r := NewRenderer(RendererConfig{
+		MaxCacheBytes: 10 << 20,
+	})
+	payload := []byte("0123456789abcdef")
+
+	for i := range 128 {
+		r.cache.Put("k"+strconv.Itoa(i), payload)
+	}
+	entries, _ := r.CacheStats()
+	if entries != 128 {
+		t.Fatalf("entries after 128 puts = %d, want 128", entries)
+	}
+	if _, ok := r.cache.Get("k0"); !ok {
+		t.Fatal("expected k0 to still be cached at 128 entries")
+	}
+	// Touching k0 moved it to front, so k1 is now the LRU entry.
+	r.cache.Put("k128", payload)
+	entries, _ = r.CacheStats()
+	if entries != 128 {
+		t.Fatalf("entries after 129th put = %d, want 128", entries)
+	}
+	if _, ok := r.cache.Get("k1"); ok {
+		t.Fatal("expected LRU entry k1 to be evicted when exceeding 128 entries")
+	}
+	if _, ok := r.cache.Get("k0"); !ok {
+		t.Fatal("expected recently touched k0 to remain cached")
+	}
+	if _, ok := r.cache.Get("k128"); !ok {
+		t.Fatal("expected newly inserted k128 to be cached")
+	}
+
+	// Also verify end-to-end Renderer eviction by entry count (with huge byte budget).
+	rSmall := NewRenderer(RendererConfig{
+		Concurrency:     2,
+		WaitTimeout:     250 * time.Millisecond,
+		MaxCacheBytes:   10 << 20,
+		MaxCacheEntries: 2,
+	})
+	d1 := MatchData{HomeName: "A", AwayName: "B", HomeScore: 1}
+	d2 := MatchData{HomeName: "C", AwayName: "D", HomeScore: 2}
+	d3 := MatchData{HomeName: "E", AwayName: "F", HomeScore: 3}
+
+	if _, _, err := rSmall.RenderMatch(context.Background(), d1); err != nil {
+		t.Fatalf("RenderMatch(d1): %v", err)
+	}
+	if _, _, err := rSmall.RenderMatch(context.Background(), d2); err != nil {
+		t.Fatalf("RenderMatch(d2): %v", err)
+	}
+	if _, _, err := rSmall.RenderMatch(context.Background(), d3); err != nil {
+		t.Fatalf("RenderMatch(d3): %v", err)
+	}
+	entriesSmall, _ := rSmall.CacheStats()
+	if entriesSmall != 2 {
+		t.Fatalf("Renderer CacheStats entries = %d, want 2", entriesSmall)
+	}
+	before := rSmall.RenderCount()
+	if _, _, err := rSmall.RenderMatch(context.Background(), d1); err != nil {
+		t.Fatalf("RenderMatch(d1 re-render): %v", err)
+	}
+	if rSmall.RenderCount() != before+1 {
+		t.Fatalf("expected evicted d1 to re-render, RenderCount=%d want %d", rSmall.RenderCount(), before+1)
 	}
 }
