@@ -65,7 +65,11 @@ var demoPlayers = []demoPlayerSeed{
 	{name: "Henrique Dias", jersey: 88, level: "2.5", present: true},
 	{name: "Igor Santos", jersey: 14, level: "3.5", present: true},
 	{name: "João Pedro", jersey: 5, level: "2.5", present: true},
+	{name: "Kleber Souza", jersey: 44, level: "2.0", present: true},
+	{name: "Lucas Ferreira", jersey: 9, level: "4.0", present: true},
+	{name: "Marcos Vinícius", jersey: 31, level: "1.5", present: true},
 	{name: "Nicolas Barros", jersey: 77, level: "3.0", present: false},
+	{name: "Otávio Ribeiro", jersey: 12, level: "2.5", present: true},
 	{name: "Paulo César", jersey: 1, level: "3.5", present: false},
 }
 

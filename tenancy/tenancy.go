@@ -562,6 +562,65 @@ func SoftDelete[T SoftDeletes](ctx context.Context, id int64) (int64, error) {
 	return Delete[T](ctx, id)
 }
 
+// DeleteWhere deletes records matching build within the authenticated user's scope,
+// wrapping build in WhereGroup before applying user_id at the outer level.
+// When T implements SoftDeletes, DeleteWhere sets the soft-delete column to
+// date.Now(ctx) only on non-deleted rows (never hard-deleting SoftDeletes models).
+func DeleteWhere[T any](ctx context.Context, build func(*Filter[T]) *Filter[T]) (int64, error) {
+	user := currentUser(ctx)
+	if user == nil {
+		return 0, auth.ErrUnauthenticated
+	}
+
+	q := model.Query[T]()
+	if build != nil {
+		q = q.WhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
+			if built := build(&Filter[T]{b: sub}); built != nil && built.b != nil {
+				return built.b
+			}
+			return sub
+		})
+	}
+	q = q.WhereEq("user_id", user.ID)
+
+	if col, ok := softDeleteColumn[T](); ok {
+		return q.WhereNull(col).Update(ctx, db.Values{col: date.Now(ctx)})
+	}
+
+	return q.Delete(ctx)
+}
+
+// HasForeignIDs reports whether any id in ids exists in T's table belonging to
+// a different tenant (user_id != authenticated user). Archived/soft-deleted records
+// owned by another tenant are intentionally still flagged as foreign.
+func HasForeignIDs[T any](ctx context.Context, ids []int64) (bool, error) {
+	user := currentUser(ctx)
+	if user == nil {
+		return false, auth.ErrUnauthenticated
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+
+	seen := make(map[int64]struct{}, len(ids))
+	unique := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return false, nil
+	}
+
+	return model.Query[T]().
+		WhereIn("id", unique).
+		WhereNe("user_id", user.ID).
+		Exists(ctx)
+}
+
 // Restore clears the soft-delete column for a soft-deleted record owned by the
 // authenticated user. Returns 0 if the record does not exist, belongs to another
 // tenant, or is not currently soft-deleted.

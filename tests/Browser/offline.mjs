@@ -3,6 +3,7 @@
 // com banco descartável (ex.: SQLite em /tmp) e `npm run build` feito.
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { resolveChromePath } from './chromePath.mjs';
 const base = process.env.APP_URL || 'http://127.0.0.1:8000';
 const demoEmail = process.env.HOCKEY_DEMO_EMAIL || 'demo@naquadra.test';
 const demoPassword = process.env.HOCKEY_DEMO_PASSWORD;
@@ -12,7 +13,7 @@ if (!demoPassword) {
     );
 }
 const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    executablePath: resolveChromePath(),
     headless: true,
     args: ['--no-sandbox'],
 });

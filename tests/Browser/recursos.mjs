@@ -2,6 +2,7 @@ import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { resolveChromePath } from './chromePath.mjs';
 const jogadorNome = `Jogador do Teste ${Date.now()}`;
 const numero = Math.floor(Math.random() * 800) + 100;
 const base = process.env.APP_URL || 'http://127.0.0.1:8010';
@@ -13,7 +14,7 @@ if (!demoPassword) {
     );
 }
 const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    executablePath: resolveChromePath(),
     headless: true,
     args: ['--no-sandbox'],
 });
@@ -87,7 +88,9 @@ try {
     assert.ok((await created.innerText()).includes(`#${numero}`));
     const clear = page.waitForResponse(
         (r) =>
-            r.url() === `${base}/presenca` && r.request().method() === 'POST',
+            r.url() === `${base}/jogadores/presenca/sincronizar` &&
+            r.request().method() === 'POST' &&
+            r.status() === 200,
     );
     await page.getByRole('button', { name: 'Limpar', exact: true }).click();
     await clear;
@@ -104,7 +107,9 @@ try {
     );
     const all = page.waitForResponse(
         (r) =>
-            r.url() === `${base}/presenca` && r.request().method() === 'POST',
+            r.url() === `${base}/jogadores/presenca/sincronizar` &&
+            r.request().method() === 'POST' &&
+            r.status() === 200,
     );
     await page
         .getByRole('button', { name: 'Marcar todos', exact: true })
@@ -160,34 +165,52 @@ try {
     };
     await uniquePlayers();
 
-    const source = page
-        .locator('section')
-        .filter({
-            has: page.getByRole('textbox', { name: 'Nome da equipe 1' }),
-        })
-        .locator('.cursor-grab')
-        .first();
-    const playerId = await source.getAttribute('data-player-id');
+    const sourceSection = page.locator('section').filter({
+        has: page.getByRole('textbox', { name: 'Nome da equipe 1' }),
+    });
+    const sourceCard = sourceSection.locator('[data-player-id]').first();
+    const playerId = await sourceCard.getAttribute('data-player-id');
+    const source = sourceCard.locator('.cursor-grab').first();
     const dest = page.locator('section[data-test="reservas"]');
+    const dropZone = dest.locator('.min-h-20');
     const player = dest.locator(`[data-player-id="${playerId}"]`);
+    await sourceCard.evaluate((el) =>
+        el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
     const start = await source.boundingBox();
     if (!start) throw new Error('Origem do arraste ausente');
-    await page.mouse.move(start.x + 30, start.y + 30);
+    await page.mouse.move(
+        start.x + start.width / 2,
+        start.y + start.height / 2,
+    );
     await page.mouse.down();
     await page.waitForTimeout(250);
-    await page.mouse.move(start.x + 35, start.y - 40, { steps: 5 });
-    await dest.scrollIntoViewIfNeeded();
-    const target = await dest.boundingBox();
+    await page.mouse.move(
+        start.x + start.width / 2 + 5,
+        start.y + start.height / 2 - 40,
+        { steps: 5 },
+    );
+    await dest.evaluate((el) =>
+        el.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    const target = await dropZone.boundingBox();
     if (!target) throw new Error('Destino dos reservas ausente');
-    const targetY = Math.min(target.y + 120, 770);
-    await page.mouse.move(target.x + target.width / 2, targetY, {
-        steps: 20,
-    });
-    await page.waitForTimeout(350);
+    await page.mouse.move(
+        target.x + target.width / 2,
+        target.y + target.height - 4,
+        { steps: 20 },
+    );
+    await page.waitForTimeout(100);
+    await page.mouse.move(
+        target.x + target.width / 2,
+        target.y + target.height - 10,
+        { steps: 5 },
+    );
+    await page.waitForTimeout(200);
     await page.mouse.up();
 
     assert.equal(
-        await source.locator(`[data-player-id="${playerId}"]`).count(),
+        await sourceSection.locator(`[data-player-id="${playerId}"]`).count(),
         0,
     );
     await player.waitFor({ state: 'visible' });

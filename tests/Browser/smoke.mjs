@@ -1,6 +1,7 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { resolveChromePath } from './chromePath.mjs';
 const base = process.env.APP_URL || 'http://127.0.0.1:8000';
 const demoEmail = process.env.HOCKEY_DEMO_EMAIL || 'demo@naquadra.test';
 const demoPassword = process.env.HOCKEY_DEMO_PASSWORD;
@@ -12,7 +13,7 @@ if (!demoPassword) {
 const shots = process.env.SCREENSHOT_DIR || '../hockey-times-shots';
 mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    executablePath: resolveChromePath(),
     headless: true,
     args: ['--no-sandbox'],
 });
@@ -25,6 +26,43 @@ try {
     await page.addInitScript(() => {
         window.testBeeps = [];
         window.testSounds = [];
+        const rawBufferUrls = new WeakMap();
+        const decodedBufferUrls = new WeakMap();
+
+        const baseFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            const response = await baseFetch(input, init);
+            const rawUrl =
+                typeof input === 'string'
+                    ? input
+                    : input instanceof Request
+                      ? input.url
+                      : String(input);
+            let pathname = '';
+            try {
+                pathname = new URL(rawUrl, window.location.origin).pathname;
+            } catch {
+                pathname = rawUrl;
+            }
+            if (pathname.startsWith('/sons/')) {
+                const origArrayBuffer = response.arrayBuffer.bind(response);
+                response.arrayBuffer = async () => {
+                    const buf = await origArrayBuffer();
+                    rawBufferUrls.set(buf, pathname);
+                    return buf;
+                };
+            }
+            return response;
+        };
+
+        const baseSlice = ArrayBuffer.prototype.slice;
+        ArrayBuffer.prototype.slice = function (...args) {
+            const copy = baseSlice.apply(this, args);
+            const url = rawBufferUrls.get(this);
+            if (url) rawBufferUrls.set(copy, url);
+            return copy;
+        };
+
         const BaseAudioContext = window.AudioContext;
         window.AudioContext = class extends BaseAudioContext {
             createOscillator() {
@@ -37,6 +75,24 @@ try {
                     return setValue(frequency, ...args);
                 };
                 return oscillator;
+            }
+            async decodeAudioData(audioData, ...rest) {
+                const url = rawBufferUrls.get(audioData);
+                const decoded = await super.decodeAudioData(audioData, ...rest);
+                if (url && decoded) decodedBufferUrls.set(decoded, url);
+                return decoded;
+            }
+            createBufferSource() {
+                const source = super.createBufferSource();
+                const baseStart = source.start.bind(source);
+                source.start = (...args) => {
+                    const url = source.buffer
+                        ? decodedBufferUrls.get(source.buffer)
+                        : undefined;
+                    if (url) window.testSounds.push(url);
+                    return baseStart(...args);
+                };
+                return source;
             }
         };
         const BaseAudio = window.Audio;
@@ -65,8 +121,9 @@ try {
     const previousPresence = await firstPresence.isChecked();
     const presenceResponse = page.waitForResponse(
         (response) =>
-            response.url().endsWith('/presenca') &&
-            response.request().method() === 'PATCH',
+            response.url().endsWith('/jogadores/presenca/sincronizar') &&
+            response.request().method() === 'POST' &&
+            response.status() === 200,
     );
     await firstPresence.click();
     await presenceResponse;
@@ -79,8 +136,9 @@ try {
     );
     const restorePresence = page.waitForResponse(
         (response) =>
-            response.url().endsWith('/presenca') &&
-            response.request().method() === 'PATCH',
+            response.url().endsWith('/jogadores/presenca/sincronizar') &&
+            response.request().method() === 'POST' &&
+            response.status() === 200,
     );
     await page
         .locator('[data-player-id] input[type="checkbox"]')
@@ -168,6 +226,11 @@ try {
     await page
         .getByRole('button', { name: 'Testar som: Fim de tempo / partida' })
         .click();
+    await page.waitForFunction(
+        () =>
+            window.testSounds.includes('/sons/apito-inicio.wav') &&
+            window.testSounds.includes('/sons/buzzer-fim.wav'),
+    );
     assert.ok(
         await page.evaluate(() =>
             window.testSounds.includes('/sons/buzzer-fim.wav'),
@@ -245,7 +308,7 @@ try {
     );
     assert.equal(
         await page.locator('[data-test="iniciar-cronometro"]').innerText(),
-        'Pausar',
+        'Pausar contagem',
         'F5 mantém a contagem pós-gol rodando',
     );
     await page.locator('[data-test="contagem-gol"]').waitFor();
@@ -259,20 +322,30 @@ try {
     await page.locator('[data-test="iniciar-cronometro"]').click();
     await page.waitForFunction(
         () =>
-            document.querySelector('[data-test="gol-casa"]').disabled === false,
+            document.querySelector('[data-test="gol-casa"]').disabled === false &&
+            window.testSounds.includes('/sons/apito-inicio.wav'),
     );
     assert.equal(
         await page.evaluate(() => window.testSounds.at(-1)),
         '/sons/apito-inicio.wav',
         'O apito toca ao final da contagem regressiva pós-gol',
     );
+    const beepsBeforeSecondGoal = await page.evaluate(
+        () => window.testBeeps.length,
+    );
     await page.locator('[data-test="gol-casa"]').click();
     await page.locator('[data-scorer-id]').last().click();
     await page.locator('[data-test="sem-assistencia"]').click();
     await page.locator('[data-test="contagem-gol"]').waitFor();
-    await page.waitForFunction(() => window.testBeeps.length >= 10);
+    await page.waitForFunction(
+        (before) => window.testBeeps.length >= before + 2,
+        beepsBeforeSecondGoal,
+    );
+    const beepsDelta =
+        (await page.evaluate(() => window.testBeeps.length)) -
+        beepsBeforeSecondGoal;
     assert.ok(
-        (await page.evaluate(() => window.testBeeps.length)) < 15,
+        beepsDelta >= 2 && beepsDelta <= 4,
         'Os bipes não são repetidos durante a contagem',
     );
     await page.screenshot({

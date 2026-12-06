@@ -549,6 +549,122 @@ func TestTenancyUpdateWhereAndUpdateCurrentUser(t *testing.T) {
 	}
 }
 
+func TestTenancyDeleteWhereAndHasForeignIDs(t *testing.T) {
+	client := newTenantIsolationClient(t)
+	userA := client.Create(factories.User)
+	userB := client.Create(factories.User)
+	ctxA := client.ActingAs(&userA).Context()
+	ctxB := client.ActingAs(&userB).Context()
+
+	// Unauthenticated calls must fail with ErrUnauthenticated.
+	if _, err := tenancy.DeleteWhere[tenantItem](client.Context(), nil); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("unauthenticated DeleteWhere: err=%v, want ErrUnauthenticated", err)
+	}
+	if _, err := tenancy.HasForeignIDs[models.Player](client.Context(), []int64{1}); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("unauthenticated HasForeignIDs: err=%v, want ErrUnauthenticated", err)
+	}
+
+	// DeleteWhere with OrWhereEq must stay scoped to userA.
+	a1 := tenantItem{Title: "Keep A"}
+	a2 := tenantItem{Title: "Drop A"}
+	b1 := tenantItem{Title: "Secret B"}
+	for _, it := range []*tenantItem{&a1, &a2} {
+		if err := tenancy.Create(ctxA, it); err != nil {
+			t.Fatalf("create A item: %v", err)
+		}
+	}
+	if err := tenancy.Create(ctxB, &b1); err != nil {
+		t.Fatalf("create B item: %v", err)
+	}
+
+	deleted, err := tenancy.DeleteWhere[tenantItem](ctxA, func(q *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
+		return q.WhereEq("title", "Drop A").OrWhereEq("title", "Secret B")
+	})
+	if err != nil {
+		t.Fatalf("DeleteWhere hard-delete: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("DeleteWhere affected=%d, want 1", deleted)
+	}
+	if _, err := tenancy.FindByID[tenantItem](ctxA, a1.ID); err != nil {
+		t.Fatalf("expected Keep A to survive: %v", err)
+	}
+	if _, err := tenancy.FindByID[tenantItem](ctxA, a2.ID); !db.IsNotFound(err) {
+		t.Fatalf("expected Drop A to be deleted, err=%v", err)
+	}
+	if stillB, err := tenancy.FindByID[tenantItem](ctxB, b1.ID); err != nil || stillB.Title != "Secret B" {
+		t.Fatalf("DeleteWhere leaked to tenant B: stillB=%+v err=%v", stillB, err)
+	}
+
+	// DeleteWhere on SoftDeletes model soft-deletes only own non-deleted rows.
+	champA := client.Create(factories.Championship.For("user", userA))
+	gameA := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) {
+		g.UserID = userA.ID
+	})
+	evA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+		e.UserID = userA.ID
+		e.ChampionshipID = champA.ID
+	})
+	champB := client.Create(factories.Championship.For("user", userB))
+	gameB := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) {
+		g.UserID = userB.ID
+	})
+	evB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+		e.UserID = userB.ID
+		e.ChampionshipID = champB.ID
+	})
+
+	sdCount, err := tenancy.DeleteWhere[models.ChampionshipGameEvent](ctxA, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
+		return q.WhereIn("id", []int64{evA.ID, evB.ID})
+	})
+	if err != nil {
+		t.Fatalf("DeleteWhere SoftDeletes: %v", err)
+	}
+	if sdCount != 1 {
+		t.Fatalf("DeleteWhere SoftDeletes count=%d, want 1", sdCount)
+	}
+	if _, err := tenancy.FindByID[models.ChampionshipGameEvent](ctxA, evA.ID); !db.IsNotFound(err) {
+		t.Fatalf("expected evA soft-deleted, err=%v", err)
+	}
+	trashedA, err := tenancy.QueryWithTrashed[models.ChampionshipGameEvent](ctxA, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
+		return q.WhereEq("id", evA.ID)
+	}).Get(ctxA)
+	if err != nil || len(trashedA) != 1 || trashedA[0].DeletedAt == nil {
+		t.Fatalf("expected evA soft-deleted (not hard-deleted), got %+v err=%v", trashedA, err)
+	}
+	if _, err := tenancy.FindByID[models.ChampionshipGameEvent](ctxB, evB.ID); err != nil {
+		t.Fatalf("expected evB untouched: %v", err)
+	}
+
+	// HasForeignIDs: own active/archived + non-existent = false; foreign active or archived = true.
+	ownActive := client.Create(factories.Player.For("user", userA), func(p *models.Player) { p.JerseyNumber = 1 })
+	now := client.Now()
+	ownArchived := client.Create(factories.Player.For("user", userA), func(p *models.Player) {
+		p.JerseyNumber = 2
+		p.ArchivedAt = &now
+		p.Present = false
+	})
+	foreignActive := client.Create(factories.Player.For("user", userB), func(p *models.Player) { p.JerseyNumber = 1 })
+	foreignArchived := client.Create(factories.Player.For("user", userB), func(p *models.Player) {
+		p.JerseyNumber = 2
+		p.ArchivedAt = &now
+		p.Present = false
+	})
+
+	if has, err := tenancy.HasForeignIDs[models.Player](ctxA, nil); err != nil || has {
+		t.Fatalf("empty ids: has=%v err=%v", has, err)
+	}
+	if has, err := tenancy.HasForeignIDs[models.Player](ctxA, []int64{ownActive.ID, ownArchived.ID, 999999}); err != nil || has {
+		t.Fatalf("own + nonexistent ids: has=%v err=%v, want false", has, err)
+	}
+	if has, err := tenancy.HasForeignIDs[models.Player](ctxA, []int64{ownActive.ID, foreignActive.ID}); err != nil || !has {
+		t.Fatalf("foreign active id: has=%v err=%v, want true", has, err)
+	}
+	if has, err := tenancy.HasForeignIDs[models.Player](ctxA, []int64{foreignArchived.ID}); err != nil || !has {
+		t.Fatalf("foreign archived id: has=%v err=%v, want true", has, err)
+	}
+}
+
 func TestTenancyReaderExposesNoWriteOrFilterMethods(t *testing.T) {
 	readerType := reflect.TypeFor[*tenancy.Reader[models.Player]]()
 	builderType := reflect.TypeFor[*model.Builder[models.Player]]()

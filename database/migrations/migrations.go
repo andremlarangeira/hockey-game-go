@@ -16,4 +16,5 @@ var All = []db.Migration{
 	{Name: "2026_11_11_000005_create_championship_game_events_table", Run: createChampionshipGameEventsTable},
 	{Name: "2026_11_11_000006_create_championship_audit_logs_table", Run: createChampionshipAuditLogsTable},
 	{Name: "2026_11_28_000006_create_player_relinks_table", Run: createPlayerRelinksTable},
+	{Name: "2026_12_06_000001_scope_matches_client_uuid_unique_by_user", Run: scopeMatchesClientUUIDUniqueByUser},
 }

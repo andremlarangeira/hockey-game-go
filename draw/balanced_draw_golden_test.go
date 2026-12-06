@@ -120,7 +120,10 @@ func TestBalancedDrawConsumesExpectedRndCalls(t *testing.T) {
 	// - Team order shuffle: since all levels are equal, attempt 0 achieves spread score 0
 	//   and score < bestScore (0 < 0) is false for attempts 1..239, so shuffle(teams)
 	//   executes exactly once -> (teamCount - 1) rnd calls.
-	wantCalls := drawAttempts*((n-1)+participantCount) + (teamCount - 1)
+	if drawAttempts != 240 {
+		t.Fatalf("drawAttempts = %d, want 240", drawAttempts)
+	}
+	wantCalls := 240*((n-1)+participantCount) + (teamCount - 1)
 	if calls != wantCalls {
 		t.Fatalf("rnd call count = %d, want %d (240*((%d-1)+%d)+(%d-1))", calls, wantCalls, n, participantCount, teamCount)
 	}

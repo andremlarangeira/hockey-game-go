@@ -574,19 +574,38 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 		t.Fatalf("expected unique violation on players(user_id, jersey_number), got %v", err)
 	}
 
-	// matches(client_uuid)
+	// matches(user_id, client_uuid): same client_uuid allowed across tenants, rejected within same tenant, multiple NULLs allowed.
 	matchUUID := uuid.NewV7()
 	m1 := client.Create(factories.HockeyMatch.For("user", user1), func(m *models.HockeyMatch) {
 		m.ClientUUID = &matchUUID
 	})
-	dupMatch := models.HockeyMatch{
+	otherTenantMatch := models.HockeyMatch{
 		UserID:     user2.ID,
 		ClientUUID: &matchUUID,
 		Settings:   m1.Settings,
 		Roster:     m1.Roster,
 	}
-	if err := model.Create(ctx, &dupMatch); !db.IsUniqueViolation(err) {
-		t.Fatalf("expected unique violation on matches(client_uuid), got %v", err)
+	if err := model.Create(ctx, &otherTenantMatch); err != nil {
+		t.Fatalf("expected same client_uuid on different tenant to succeed, got %v", err)
+	}
+	dupSameTenantMatch := models.HockeyMatch{
+		UserID:     user1.ID,
+		ClientUUID: &matchUUID,
+		Settings:   m1.Settings,
+		Roster:     m1.Roster,
+	}
+	if err := model.Create(ctx, &dupSameTenantMatch); !db.IsUniqueViolation(err) {
+		t.Fatalf("expected unique violation on matches(user_id, client_uuid), got %v", err)
+	}
+	for i := range 2 {
+		nilUUIDMatch := models.HockeyMatch{
+			UserID:   user1.ID,
+			Settings: m1.Settings,
+			Roster:   m1.Roster,
+		}
+		if err := model.Create(ctx, &nilUUIDMatch); err != nil {
+			t.Fatalf("expected nil client_uuid match #%d to succeed, got %v", i+1, err)
+		}
 	}
 
 	// match_players(match_id, player_id)

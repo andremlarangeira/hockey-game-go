@@ -39,7 +39,7 @@ func TestDemoSeederIsIdempotentAndDoesNotRunByDefault(t *testing.T) {
 	client.Seed("demo")
 
 	client.AssertDatabaseCount("users", 1)
-	client.AssertDatabaseCount("players", 12)
+	client.AssertDatabaseCount("players", 16)
 	client.AssertDatabaseEmpty("championships")
 
 	demoTeam, err := model.Query[models.User]().WhereEq("email", "demo@naquadra.test").First(client.Context())
@@ -70,15 +70,15 @@ func TestDemoSeederIsIdempotentAndDoesNotRunByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("count absent players: %v", err)
 	}
-	if presentCount != 10 || absentCount != 2 {
-		t.Fatalf("expected 10 present and 2 absent demo players, got present=%d absent=%d", presentCount, absentCount)
+	if presentCount != 14 || absentCount != 2 {
+		t.Fatalf("expected 14 present and 2 absent demo players, got present=%d absent=%d", presentCount, absentCount)
 	}
 
 	// Running demo seeder a second time must be idempotent.
 	client.Seed("demo")
 
 	client.AssertDatabaseCount("users", 1)
-	client.AssertDatabaseCount("players", 12)
+	client.AssertDatabaseCount("players", 16)
 	client.AssertDatabaseHas("players", db.Values{"user_id": demoTeam.ID, "jersey_number": 10, "present": true})
 	client.AssertDatabaseHas("players", db.Values{"user_id": demoTeam.ID, "jersey_number": 77, "present": false})
 }
@@ -123,7 +123,7 @@ func TestDemoSeederAllowedInProductionWithFlagAndDoesNotPrintPassword(t *testing
 	}
 
 	client.AssertDatabaseCount("users", 1)
-	client.AssertDatabaseCount("players", 12)
+	client.AssertDatabaseCount("players", 16)
 
 	demoTeam, err := model.Query[models.User]().WhereEq("email", "demo@naquadra.test").First(client.Context())
 	if err != nil {

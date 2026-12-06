@@ -1,11 +1,15 @@
 package rules
 
 import (
+	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
 
@@ -20,6 +24,7 @@ const (
 	PlayerArchivedMessage     = "Jogador arquivado."
 	PlayerRestoredMessage     = "Jogador restaurado."
 	TeamUpdatedMessage        = "Time atualizado. As cores já estão valendo."
+	MatchDeletedMessage       = "Partida excluída com sucesso."
 	PlayerJerseyUniqueMessage = "Já existe um jogador com esse número."
 	DrawMinPlayersMessage     = "Marque pelo menos 2 jogadores presentes para sortear."
 	InvalidJSONBodyMessage    = "O corpo da requisição não é um JSON válido."
@@ -30,8 +35,20 @@ func Required() rule.Check {
 	return rule.Required.Message("O campo :attribute é obrigatório.")
 }
 
+func Present() rule.Check {
+	return rule.Present.Message("O campo :attribute deve estar presente.")
+}
+
 func Email() rule.Check {
 	return rule.Email.Message("Informe um :attribute válido.")
+}
+
+func UUID() rule.Check {
+	return rule.UUID.Message("O campo :attribute deve ser um UUID válido.")
+}
+
+func URL() rule.Check {
+	return rule.URL.Message("O campo :attribute deve ser uma URL válida.")
 }
 
 func Min(n int) rule.Check {
@@ -42,8 +59,66 @@ func Max(n int) rule.Check {
 	return rule.Max(n).Message("O campo :attribute não pode ter mais de :max caracteres.")
 }
 
+func MinInt(n int) rule.Check {
+	return rule.Min(n).Message("O campo :attribute deve ser pelo menos :min.")
+}
+
+func MaxInt(n int) rule.Check {
+	return rule.Max(n).Message("O campo :attribute não pode ser maior que :max.")
+}
+
+func MinItems(n int) rule.Check {
+	return rule.Min(n).Message("O campo :attribute deve ter pelo menos :min itens.")
+}
+
 func MaxItems(n int) rule.Check {
 	return rule.Max(n).Message("O campo :attribute não pode ter mais de :max itens.")
+}
+
+// ParseFlexibleDateTime parses ISO-8601/RFC3339 or SQL/date timestamps into UTC.
+func ParseFlexibleDateTime(raw string) (time.Time, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, false
+	}
+
+	layoutsWithTZ := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999-07:00",
+		"2006-01-02T15:04:05.999999999Z07:00",
+	}
+	for _, layout := range layoutsWithTZ {
+		if t, err := time.Parse(layout, trimmed); err == nil {
+			return t.UTC(), true
+		}
+	}
+
+	layoutsUTC := []string{
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02T15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layoutsUTC {
+		if t, err := time.ParseInLocation(layout, trimmed, time.UTC); err == nil {
+			return t.UTC(), true
+		}
+	}
+
+	return time.Time{}, false
+}
+
+// DateTimeLike validates timestamps accepted by PHP's date rule (ISO-8601/RFC3339/SQL/date).
+func DateTimeLike() validation.Rule {
+	return rule.Func(func(_ context.Context, field validation.Field) error {
+		if _, ok := ParseFlexibleDateTime(field.String()); !ok {
+			return field.Fail("O campo :attribute não contém uma data válida.")
+		}
+		return nil
+	})
 }
 
 func BetweenInt(min, max int) rule.Check {

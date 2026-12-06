@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -33,6 +34,10 @@ import (
 )
 
 type publicDiskRootGuard struct{}
+
+func init() {
+	_ = mime.AddExtensionType(".wav", "audio/wav")
+}
 
 func (publicDiskRootGuard) Register(app *laravel.Registrar) error {
 	if app.Config().App.Env == config.Production &&

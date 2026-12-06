@@ -22,7 +22,8 @@
         "test:public-refresh": "node tests/Unit/publicRefreshLoop.test.mjs",
         "test:inertia-page": "node tests/Unit/inertiaPage.test.mjs",
         "test:e2e": "node tests/Browser/smoke.mjs",
-        "test:e2e:offline": "node tests/Browser/offline.mjs"
+        "test:e2e:offline": "node tests/Browser/offline.mjs",
+        "test:e2e:all": "bash scripts/e2e.sh"
     },
     "dependencies": {
         "@inertiajs/vite": "^3.8.0",

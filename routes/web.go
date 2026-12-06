@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/draw"
+	"app/handlers/matches"
 	"app/handlers/players"
 	"app/handlers/registrations"
 	"app/handlers/security"
@@ -21,6 +22,11 @@ import (
 var uploadRouteLimits = web.Limits{
 	Body:    6 << 20,
 	Uploads: 6 << 20,
+}
+
+var matchStoreLimits = web.Limits{
+	Body:   4 << 20,
+	Fields: 60000,
 }
 
 func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
@@ -63,8 +69,18 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 			Where("player", routing.Number).Name("players.presence")
 		route.Post("/presenca", players.PresenceAll).Name("players.presence-all")
 
+		route.Get("/estatisticas", stats.Index).Name("stats.index")
 		route.Get("/estatisticas/jogadores/{player}", stats.ShowPlayer).
 			Where("player", routing.Number).Name("stats.players.show")
+
+		route.Get("/partida", matches.Create).Name("matches.create")
+		route.Get("/partidas", matches.Index).Name("matches.index")
+		route.Get("/partidas/pendentes", matches.Pending).Name("matches.pending")
+		route.Post("/partidas", matches.Store).Limits(matchStoreLimits).Name("matches.store")
+		route.Get("/partidas/{match}", matches.Show).
+			Where("match", routing.Number).Name("matches.show")
+		route.Delete("/partidas/{match}", matches.Destroy).
+			Where("match", routing.Number).Name("matches.destroy")
 
 		route.Get("/time", team.Edit).Name("team.edit")
 		route.Patch("/time", team.Update).Limits(uploadRouteLimits).Name("team.update")
