@@ -313,6 +313,32 @@ func TestDrawStoreValidationErrorsInPortuguese(t *testing.T) {
 	}
 }
 
+func TestDrawStoreMalformedJSONAndMultiFieldErrorsInPortuguese(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+	createDrawPlayers(client, team, 4)
+
+	badJSON := client.ActingAs(&team).
+		WithHeader("Accept", "application/json").
+		PostBody("/sorteio", "application/json", []byte(`{invalid`)).
+		AssertStatus(http.StatusBadRequest).
+		AssertJSONPath("message", rules.InvalidJSONBodyMessage)
+	if strings.Contains(badJSON.Body, "not valid JSON") {
+		t.Fatalf("expected pt-BR 400 message, got %s", badJSON.Body)
+	}
+
+	multi422 := client.ActingAs(&team).
+		PostJSON("/sorteio", map[string]any{}).
+		AssertUnprocessable().
+		AssertInvalid("mode", "size")
+	if !strings.Contains(multi422.Body, "(e mais 1 erro)") {
+		t.Fatalf("expected pt-BR multi-error summary in %s", multi422.Body)
+	}
+	if strings.Contains(multi422.Body, "more error") {
+		t.Fatalf("unexpected English multi-error suffix in %s", multi422.Body)
+	}
+}
+
 func TestDrawStoreCSRFProtection(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)

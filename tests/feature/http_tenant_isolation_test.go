@@ -87,7 +87,7 @@ func TestHttpTenantIsolationPlayersAndTeam(t *testing.T) {
 		AssertRedirect("/jogadores")
 
 	ctxA := client.ActingAs(&teamA).Context()
-	forgedList, err := tenancy.Query[models.Player](ctxA, func(q *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
+	forgedList, err := tenancy.Query[models.Player](ctxA, func(q *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
 		return q.WhereEq("jersey_number", 77)
 	}).Get(ctxA)
 	if err != nil || len(forgedList) != 1 {

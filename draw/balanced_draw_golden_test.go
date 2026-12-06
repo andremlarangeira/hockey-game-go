@@ -30,8 +30,8 @@ func loadGoldenScenarios(t *testing.T) []goldenScenario {
 	if err := json.Unmarshal(raw, &scenarios); err != nil {
 		t.Fatalf("unmarshal golden json: %v", err)
 	}
-	if len(scenarios) != 5 {
-		t.Fatalf("expected 5 golden scenarios, got %d", len(scenarios))
+	if len(scenarios) != 8 {
+		t.Fatalf("expected 8 golden scenarios, got %d", len(scenarios))
 	}
 
 	return scenarios
@@ -89,6 +89,40 @@ func TestBalancedDrawGoldenIsSeedSensitive(t *testing.T) {
 
 	if changed == 0 {
 		t.Fatal("changing seed did not alter any golden scenario result; golden test is not discriminating")
+	}
+}
+
+func TestBalancedDrawConsumesExpectedRndCalls(t *testing.T) {
+	scenarios := loadGoldenScenarios(t)
+	// Scenario index 5 (#6 1-based): n=24, all levels=3.0, mode=players, size=4, seed=4242.
+	sc := scenarios[5]
+	n := len(sc.Players)
+	teamCount := n / sc.Size
+	participantCount := teamCount * sc.Size
+
+	base := lcg(sc.Seed)
+	calls := 0
+	countingRnd := func(min, max int) int {
+		calls++
+		return base(min, max)
+	}
+
+	got, err := Draw(sc.Players, sc.Mode, sc.Size, countingRnd, "", "")
+	if err != nil {
+		t.Fatalf("Draw failed: %v", err)
+	}
+	assertResultMatchesGolden(t, got, sc.Result)
+
+	// Exact rnd consumption for all-equal levels:
+	// - Per attempt (240 total):
+	//   1) Fisher-Yates shuffle(present) loops i = n-1 down to 1 -> (n - 1) rnd calls.
+	//   2) Scoring draws 1 random noise per participant -> participantCount rnd calls.
+	// - Team order shuffle: since all levels are equal, attempt 0 achieves spread score 0
+	//   and score < bestScore (0 < 0) is false for attempts 1..239, so shuffle(teams)
+	//   executes exactly once -> (teamCount - 1) rnd calls.
+	wantCalls := drawAttempts*((n-1)+participantCount) + (teamCount - 1)
+	if calls != wantCalls {
+		t.Fatalf("rnd call count = %d, want %d (240*((%d-1)+%d)+(%d-1))", calls, wantCalls, n, participantCount, teamCount)
 	}
 }
 

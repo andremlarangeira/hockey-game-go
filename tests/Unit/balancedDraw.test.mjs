@@ -88,6 +88,7 @@ const goldenScenarios = JSON.parse(
         'utf8',
     ),
 );
+assert.equal(goldenScenarios.length, 8, 'golden deve conter os 8 cenários esperados');
 for (const scenario of goldenScenarios) {
     let state = scenario.seed;
     const random = (min, max) => {
@@ -98,6 +99,31 @@ for (const scenario of goldenScenarios) {
         balancedDraw(scenario.players, scenario.mode, scenario.size, random),
         scenario.result,
         `Golden e TypeScript concordam: ${scenario.mode}/${scenario.size}/${scenario.seed}`,
+    );
+}
+
+// Pina exatamente 240 tentativas no cenário all-equal (índice 5: n=24, níveis=3.0, players, size=4):
+// por tentativa: (n - 1) no Fisher-Yates de present + participantCount no ruído;
+// como score=0 já na tentativa 0 (0 < 0 falso nas demais), o shuffle das equipes (teamCount - 1) roda 1 vez.
+{
+    const sc = goldenScenarios[5];
+    const n = sc.players.length;
+    const teamCount = Math.floor(n / sc.size);
+    const participantCount = teamCount * sc.size;
+    let state = sc.seed;
+    let rndCalls = 0;
+    const countingRandom = (min, max) => {
+        rndCalls++;
+        state = (state * 73 + 19) % 1000003;
+        return min + (state % (max - min + 1));
+    };
+    const out = balancedDraw(sc.players, sc.mode, sc.size, countingRandom);
+    assert.deepEqual(out, sc.result);
+    const expectedCalls = 240 * (n - 1 + participantCount) + (teamCount - 1);
+    assert.equal(
+        rndCalls,
+        expectedCalls,
+        `consumo exato de rnd no cenário all-equal deve fixar 240 tentativas (${expectedCalls})`,
     );
 }
 

@@ -1422,5 +1422,1353 @@
       ],
       "reserves": []
     }
+  },
+  {
+    "players": [
+      {
+        "id": 1,
+        "name": "Jogador 1",
+        "jersey_number": 1,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 2,
+        "name": "Jogador 2",
+        "jersey_number": 2,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 3,
+        "name": "Jogador 3",
+        "jersey_number": 3,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 4,
+        "name": "Jogador 4",
+        "jersey_number": 4,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 5,
+        "name": "Jogador 5",
+        "jersey_number": 5,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 6,
+        "name": "Jogador 6",
+        "jersey_number": 6,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 7,
+        "name": "Jogador 7",
+        "jersey_number": 7,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 8,
+        "name": "Jogador 8",
+        "jersey_number": 8,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 9,
+        "name": "Jogador 9",
+        "jersey_number": 9,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 10,
+        "name": "Jogador 10",
+        "jersey_number": 10,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 11,
+        "name": "Jogador 11",
+        "jersey_number": 11,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 12,
+        "name": "Jogador 12",
+        "jersey_number": 12,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 13,
+        "name": "Jogador 13",
+        "jersey_number": 13,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 14,
+        "name": "Jogador 14",
+        "jersey_number": 14,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 15,
+        "name": "Jogador 15",
+        "jersey_number": 15,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 16,
+        "name": "Jogador 16",
+        "jersey_number": 16,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 17,
+        "name": "Jogador 17",
+        "jersey_number": 17,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 18,
+        "name": "Jogador 18",
+        "jersey_number": 18,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 19,
+        "name": "Jogador 19",
+        "jersey_number": 19,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 20,
+        "name": "Jogador 20",
+        "jersey_number": 20,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 21,
+        "name": "Jogador 21",
+        "jersey_number": 21,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 22,
+        "name": "Jogador 22",
+        "jersey_number": 22,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 23,
+        "name": "Jogador 23",
+        "jersey_number": 23,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 24,
+        "name": "Jogador 24",
+        "jersey_number": 24,
+        "level": 3,
+        "photo_url": null,
+        "present": true
+      }
+    ],
+    "mode": "players",
+    "size": 4,
+    "seed": 4242,
+    "result": {
+      "teams": [
+        {
+          "id": "equipe-1",
+          "name": "Equipe 1",
+          "color": "#2563eb",
+          "players": [
+            {
+              "id": 8,
+              "name": "Jogador 8",
+              "jersey_number": 8,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 1,
+              "name": "Jogador 1",
+              "jersey_number": 1,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 21,
+              "name": "Jogador 21",
+              "jersey_number": 21,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 22,
+              "name": "Jogador 22",
+              "jersey_number": 22,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-2",
+          "name": "Equipe 2",
+          "color": "#dc2626",
+          "players": [
+            {
+              "id": 17,
+              "name": "Jogador 17",
+              "jersey_number": 17,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 11,
+              "name": "Jogador 11",
+              "jersey_number": 11,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 7,
+              "name": "Jogador 7",
+              "jersey_number": 7,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 24,
+              "name": "Jogador 24",
+              "jersey_number": 24,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-3",
+          "name": "Equipe 3",
+          "color": "#eab308",
+          "players": [
+            {
+              "id": 3,
+              "name": "Jogador 3",
+              "jersey_number": 3,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 20,
+              "name": "Jogador 20",
+              "jersey_number": 20,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 6,
+              "name": "Jogador 6",
+              "jersey_number": 6,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 12,
+              "name": "Jogador 12",
+              "jersey_number": 12,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-4",
+          "name": "Equipe 4",
+          "color": "#16a34a",
+          "players": [
+            {
+              "id": 4,
+              "name": "Jogador 4",
+              "jersey_number": 4,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 19,
+              "name": "Jogador 19",
+              "jersey_number": 19,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 2,
+              "name": "Jogador 2",
+              "jersey_number": 2,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 14,
+              "name": "Jogador 14",
+              "jersey_number": 14,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-5",
+          "name": "Equipe 5",
+          "color": "#9333ea",
+          "players": [
+            {
+              "id": 10,
+              "name": "Jogador 10",
+              "jersey_number": 10,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 16,
+              "name": "Jogador 16",
+              "jersey_number": 16,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 15,
+              "name": "Jogador 15",
+              "jersey_number": 15,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 5,
+              "name": "Jogador 5",
+              "jersey_number": 5,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-6",
+          "name": "Equipe 6",
+          "color": "#ea580c",
+          "players": [
+            {
+              "id": 23,
+              "name": "Jogador 23",
+              "jersey_number": 23,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 13,
+              "name": "Jogador 13",
+              "jersey_number": 13,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 18,
+              "name": "Jogador 18",
+              "jersey_number": 18,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 9,
+              "name": "Jogador 9",
+              "jersey_number": 9,
+              "level": 3,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        }
+      ],
+      "reserves": []
+    }
+  },
+  {
+    "players": [
+      {
+        "id": 1,
+        "name": "Jogador 1",
+        "jersey_number": 1,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 2,
+        "name": "Jogador 2",
+        "jersey_number": 2,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 3,
+        "name": "Jogador 3",
+        "jersey_number": 3,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 4,
+        "name": "Jogador 4",
+        "jersey_number": 4,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 5,
+        "name": "Jogador 5",
+        "jersey_number": 5,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 6,
+        "name": "Jogador 6",
+        "jersey_number": 6,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 7,
+        "name": "Jogador 7",
+        "jersey_number": 7,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 8,
+        "name": "Jogador 8",
+        "jersey_number": 8,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 9,
+        "name": "Jogador 9",
+        "jersey_number": 9,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 10,
+        "name": "Jogador 10",
+        "jersey_number": 10,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 11,
+        "name": "Jogador 11",
+        "jersey_number": 11,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 12,
+        "name": "Jogador 12",
+        "jersey_number": 12,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 13,
+        "name": "Jogador 13",
+        "jersey_number": 13,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 14,
+        "name": "Jogador 14",
+        "jersey_number": 14,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 15,
+        "name": "Jogador 15",
+        "jersey_number": 15,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 16,
+        "name": "Jogador 16",
+        "jersey_number": 16,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 17,
+        "name": "Jogador 17",
+        "jersey_number": 17,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 18,
+        "name": "Jogador 18",
+        "jersey_number": 18,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 19,
+        "name": "Jogador 19",
+        "jersey_number": 19,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 20,
+        "name": "Jogador 20",
+        "jersey_number": 20,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 21,
+        "name": "Jogador 21",
+        "jersey_number": 21,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 22,
+        "name": "Jogador 22",
+        "jersey_number": 22,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 23,
+        "name": "Jogador 23",
+        "jersey_number": 23,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 24,
+        "name": "Jogador 24",
+        "jersey_number": 24,
+        "level": 4,
+        "photo_url": null,
+        "present": true
+      }
+    ],
+    "mode": "players",
+    "size": 4,
+    "seed": 777,
+    "result": {
+      "teams": [
+        {
+          "id": "equipe-1",
+          "name": "Equipe 1",
+          "color": "#2563eb",
+          "players": [
+            {
+              "id": 23,
+              "name": "Jogador 23",
+              "jersey_number": 23,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 15,
+              "name": "Jogador 15",
+              "jersey_number": 15,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 5,
+              "name": "Jogador 5",
+              "jersey_number": 5,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 6,
+              "name": "Jogador 6",
+              "jersey_number": 6,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-2",
+          "name": "Equipe 2",
+          "color": "#dc2626",
+          "players": [
+            {
+              "id": 24,
+              "name": "Jogador 24",
+              "jersey_number": 24,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 19,
+              "name": "Jogador 19",
+              "jersey_number": 19,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 7,
+              "name": "Jogador 7",
+              "jersey_number": 7,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 1,
+              "name": "Jogador 1",
+              "jersey_number": 1,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-3",
+          "name": "Equipe 3",
+          "color": "#eab308",
+          "players": [
+            {
+              "id": 13,
+              "name": "Jogador 13",
+              "jersey_number": 13,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 20,
+              "name": "Jogador 20",
+              "jersey_number": 20,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 9,
+              "name": "Jogador 9",
+              "jersey_number": 9,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 12,
+              "name": "Jogador 12",
+              "jersey_number": 12,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-4",
+          "name": "Equipe 4",
+          "color": "#16a34a",
+          "players": [
+            {
+              "id": 14,
+              "name": "Jogador 14",
+              "jersey_number": 14,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 17,
+              "name": "Jogador 17",
+              "jersey_number": 17,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 11,
+              "name": "Jogador 11",
+              "jersey_number": 11,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 4,
+              "name": "Jogador 4",
+              "jersey_number": 4,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-5",
+          "name": "Equipe 5",
+          "color": "#9333ea",
+          "players": [
+            {
+              "id": 21,
+              "name": "Jogador 21",
+              "jersey_number": 21,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 18,
+              "name": "Jogador 18",
+              "jersey_number": 18,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 8,
+              "name": "Jogador 8",
+              "jersey_number": 8,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 10,
+              "name": "Jogador 10",
+              "jersey_number": 10,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        },
+        {
+          "id": "equipe-6",
+          "name": "Equipe 6",
+          "color": "#ea580c",
+          "players": [
+            {
+              "id": 16,
+              "name": "Jogador 16",
+              "jersey_number": 16,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 22,
+              "name": "Jogador 22",
+              "jersey_number": 22,
+              "level": 4,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 3,
+              "name": "Jogador 3",
+              "jersey_number": 3,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 2,
+              "name": "Jogador 2",
+              "jersey_number": 2,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 12,
+          "average": 3
+        }
+      ],
+      "reserves": []
+    }
+  },
+  {
+    "players": [
+      {
+        "id": 1,
+        "name": "Jogador 1",
+        "jersey_number": 1,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 2,
+        "name": "Jogador 2",
+        "jersey_number": 2,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 3,
+        "name": "Jogador 3",
+        "jersey_number": 3,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 4,
+        "name": "Jogador 4",
+        "jersey_number": 4,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 5,
+        "name": "Jogador 5",
+        "jersey_number": 5,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 6,
+        "name": "Jogador 6",
+        "jersey_number": 6,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 7,
+        "name": "Jogador 7",
+        "jersey_number": 7,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 8,
+        "name": "Jogador 8",
+        "jersey_number": 8,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 9,
+        "name": "Jogador 9",
+        "jersey_number": 9,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 10,
+        "name": "Jogador 10",
+        "jersey_number": 10,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 11,
+        "name": "Jogador 11",
+        "jersey_number": 11,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 12,
+        "name": "Jogador 12",
+        "jersey_number": 12,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 13,
+        "name": "Jogador 13",
+        "jersey_number": 13,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 14,
+        "name": "Jogador 14",
+        "jersey_number": 14,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 15,
+        "name": "Jogador 15",
+        "jersey_number": 15,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 16,
+        "name": "Jogador 16",
+        "jersey_number": 16,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 17,
+        "name": "Jogador 17",
+        "jersey_number": 17,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 18,
+        "name": "Jogador 18",
+        "jersey_number": 18,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 19,
+        "name": "Jogador 19",
+        "jersey_number": 19,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 20,
+        "name": "Jogador 20",
+        "jersey_number": 20,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 21,
+        "name": "Jogador 21",
+        "jersey_number": 21,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 22,
+        "name": "Jogador 22",
+        "jersey_number": 22,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 23,
+        "name": "Jogador 23",
+        "jersey_number": 23,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 24,
+        "name": "Jogador 24",
+        "jersey_number": 24,
+        "level": 2,
+        "photo_url": null,
+        "present": true
+      },
+      {
+        "id": 25,
+        "name": "Jogador 25",
+        "jersey_number": 25,
+        "level": 5,
+        "photo_url": null,
+        "present": true
+      }
+    ],
+    "mode": "teams",
+    "size": 4,
+    "seed": 2026,
+    "result": {
+      "teams": [
+        {
+          "id": "equipe-1",
+          "name": "Equipe 1",
+          "color": "#2563eb",
+          "players": [
+            {
+              "id": 19,
+              "name": "Jogador 19",
+              "jersey_number": 19,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 3,
+              "name": "Jogador 3",
+              "jersey_number": 3,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 15,
+              "name": "Jogador 15",
+              "jersey_number": 15,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 14,
+              "name": "Jogador 14",
+              "jersey_number": 14,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 16,
+              "name": "Jogador 16",
+              "jersey_number": 16,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 6,
+              "name": "Jogador 6",
+              "jersey_number": 6,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 21,
+          "average": 3.5
+        },
+        {
+          "id": "equipe-2",
+          "name": "Equipe 2",
+          "color": "#dc2626",
+          "players": [
+            {
+              "id": 9,
+              "name": "Jogador 9",
+              "jersey_number": 9,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 7,
+              "name": "Jogador 7",
+              "jersey_number": 7,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 5,
+              "name": "Jogador 5",
+              "jersey_number": 5,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 25,
+              "name": "Jogador 25",
+              "jersey_number": 25,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 20,
+              "name": "Jogador 20",
+              "jersey_number": 20,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 12,
+              "name": "Jogador 12",
+              "jersey_number": 12,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 24,
+          "average": 4
+        },
+        {
+          "id": "equipe-3",
+          "name": "Equipe 3",
+          "color": "#eab308",
+          "players": [
+            {
+              "id": 21,
+              "name": "Jogador 21",
+              "jersey_number": 21,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 11,
+              "name": "Jogador 11",
+              "jersey_number": 11,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 23,
+              "name": "Jogador 23",
+              "jersey_number": 23,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 24,
+              "name": "Jogador 24",
+              "jersey_number": 24,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 4,
+              "name": "Jogador 4",
+              "jersey_number": 4,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 2,
+              "name": "Jogador 2",
+              "jersey_number": 2,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 21,
+          "average": 3.5
+        },
+        {
+          "id": "equipe-4",
+          "name": "Equipe 4",
+          "color": "#16a34a",
+          "players": [
+            {
+              "id": 17,
+              "name": "Jogador 17",
+              "jersey_number": 17,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 1,
+              "name": "Jogador 1",
+              "jersey_number": 1,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 13,
+              "name": "Jogador 13",
+              "jersey_number": 13,
+              "level": 5,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 22,
+              "name": "Jogador 22",
+              "jersey_number": 22,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 18,
+              "name": "Jogador 18",
+              "jersey_number": 18,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 8,
+              "name": "Jogador 8",
+              "jersey_number": 8,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            },
+            {
+              "id": 10,
+              "name": "Jogador 10",
+              "jersey_number": 10,
+              "level": 2,
+              "photo_url": null,
+              "present": true
+            }
+          ],
+          "total": 23,
+          "average": 3.29
+        }
+      ],
+      "reserves": []
+    }
   }
 ]

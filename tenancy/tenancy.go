@@ -66,9 +66,130 @@ var softDeleteTables = map[string]string{
 	"championship_game_events": "deleted_at",
 }
 
-// Builder aliases model.Builder so handlers can write typed Query/UpdateWhere
-// filter callbacks without importing go.laravel.com/model directly.
-type Builder[T any] = model.Builder[T]
+// Filter is a read-only predicate builder passed to Query, QueryWithTrashed, and
+// UpdateWhere callbacks. It exposes only Where*/OrWhere* predicate methods and
+// intentionally omits all mutation, raw SQL, and execution methods (as well as any
+// access to the underlying *model.Builder). Nested WhereGroup and OrWhereGroup
+// callbacks also receive *Filter[T].
+type Filter[T any] struct {
+	b *model.Builder[T]
+}
+
+func (f *Filter[T]) Where(column, operator string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.Where(column, operator, value)}
+}
+
+func (f *Filter[T]) WhereEq(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereEq(column, value)}
+}
+
+func (f *Filter[T]) WhereNe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereNe(column, value)}
+}
+
+func (f *Filter[T]) WhereGt(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereGt(column, value)}
+}
+
+func (f *Filter[T]) WhereGe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereGe(column, value)}
+}
+
+func (f *Filter[T]) WhereLt(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereLt(column, value)}
+}
+
+func (f *Filter[T]) WhereLe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereLe(column, value)}
+}
+
+func (f *Filter[T]) WhereIn(column string, values any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereIn(column, values)}
+}
+
+func (f *Filter[T]) WhereNotIn(column string, values any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereNotIn(column, values)}
+}
+
+func (f *Filter[T]) WhereNull(column string) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereNull(column)}
+}
+
+func (f *Filter[T]) WhereNotNull(column string) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereNotNull(column)}
+}
+
+func (f *Filter[T]) WhereBetween(column string, low, high any) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereBetween(column, low, high)}
+}
+
+func (f *Filter[T]) WhereLike(column, pattern string, caseSensitive bool) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereLike(column, pattern, caseSensitive)}
+}
+
+func (f *Filter[T]) WhereNotLike(column, pattern string, caseSensitive bool) *Filter[T] {
+	return &Filter[T]{b: f.b.WhereNotLike(column, pattern, caseSensitive)}
+}
+
+func (f *Filter[T]) WhereGroup(group func(*Filter[T]) *Filter[T]) *Filter[T] {
+	if group == nil {
+		return f
+	}
+	return &Filter[T]{b: f.b.WhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
+		if built := group(&Filter[T]{b: sub}); built != nil && built.b != nil {
+			return built.b
+		}
+		return sub
+	})}
+}
+
+func (f *Filter[T]) OrWhere(column, operator string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhere(column, operator, value)}
+}
+
+func (f *Filter[T]) OrWhereEq(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereEq(column, value)}
+}
+
+func (f *Filter[T]) OrWhereNe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereNe(column, value)}
+}
+
+func (f *Filter[T]) OrWhereGt(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereGt(column, value)}
+}
+
+func (f *Filter[T]) OrWhereGe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereGe(column, value)}
+}
+
+func (f *Filter[T]) OrWhereLt(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereLt(column, value)}
+}
+
+func (f *Filter[T]) OrWhereLe(column string, value any) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereLe(column, value)}
+}
+
+func (f *Filter[T]) OrWhereLike(column, pattern string, caseSensitive bool) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereLike(column, pattern, caseSensitive)}
+}
+
+func (f *Filter[T]) OrWhereNotLike(column, pattern string, caseSensitive bool) *Filter[T] {
+	return &Filter[T]{b: f.b.OrWhereNotLike(column, pattern, caseSensitive)}
+}
+
+func (f *Filter[T]) OrWhereGroup(group func(*Filter[T]) *Filter[T]) *Filter[T] {
+	if group == nil {
+		return f
+	}
+	return &Filter[T]{b: f.b.OrWhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
+		if built := group(&Filter[T]{b: sub}); built != nil && built.b != nil {
+			return built.b
+		}
+		return sub
+	})}
+}
 
 // Reader is a read-only tenant-scoped query wrapper returned by Query and
 // QueryWithTrashed. It intentionally omits all mutation methods (Update, Delete,
@@ -148,11 +269,27 @@ func (r *Reader[T]) Paginate(ctx context.Context, page pagination.Page) (*pagina
 	return r.b.Paginate(ctx, page)
 }
 
-// Owned restricts a model query to records belonging to userID.
-func Owned[T any](userID int64) func(*model.Builder[T]) *model.Builder[T] {
+// Owned restricts a Filter predicate to records belonging to userID.
+func Owned[T any](userID int64) func(*Filter[T]) *Filter[T] {
+	return func(q *Filter[T]) *Filter[T] {
+		return q.WhereEq("user_id", userID)
+	}
+}
+
+func ownedBuilder[T any](userID int64) func(*model.Builder[T]) *model.Builder[T] {
 	return func(q *model.Builder[T]) *model.Builder[T] {
 		return q.WhereEq("user_id", userID)
 	}
+}
+
+// ActivePlayers filters out archived players for tenancy.Query / tenancy.UpdateWhere.
+func ActivePlayers(q *Filter[models.Player]) *Filter[models.Player] {
+	return q.WhereNull("archived_at")
+}
+
+// ArchivedPlayers selects archived players for tenancy.Query / tenancy.UpdateWhere.
+func ArchivedPlayers(q *Filter[models.Player]) *Filter[models.Player] {
+	return q.WhereNotNull("archived_at")
 }
 
 // currentUser returns the authenticated user or nil without panicking when ctx has no auth guard.
@@ -201,18 +338,18 @@ func tenantRefsFor[T any]() map[string]string {
 // Caller-supplied conditions in build are wrapped in WhereGroup before applying
 // user_id and soft-delete filters with AND at the outer level, so Or* predicates
 // cannot leak other tenants or deleted rows.
-func Query[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *Reader[T] {
+func Query[T any](ctx context.Context, build func(*Filter[T]) *Filter[T]) *Reader[T] {
 	return &Reader[T]{b: applySoftDeleteScope[T](queryBuilderWithTrashed[T](ctx, build))}
 }
 
 // QueryWithTrashed returns a read-only model query scoped to the authenticated user
 // in ctx including soft-deleted rows. Caller-supplied conditions in build are wrapped
 // in WhereGroup before applying user_id with AND.
-func QueryWithTrashed[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *Reader[T] {
+func QueryWithTrashed[T any](ctx context.Context, build func(*Filter[T]) *Filter[T]) *Reader[T] {
 	return &Reader[T]{b: queryBuilderWithTrashed[T](ctx, build)}
 }
 
-func queryBuilderWithTrashed[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
+func queryBuilderWithTrashed[T any](ctx context.Context, build func(*Filter[T]) *Filter[T]) *model.Builder[T] {
 	var userID int64
 	if user := currentUser(ctx); user != nil {
 		userID = user.ID
@@ -221,8 +358,8 @@ func queryBuilderWithTrashed[T any](ctx context.Context, build func(*model.Build
 	q := model.Query[T]()
 	if build != nil {
 		q = q.WhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
-			if built := build(sub); built != nil {
-				return built
+			if built := build(&Filter[T]{b: sub}); built != nil && built.b != nil {
+				return built.b
 			}
 			return sub
 		})
@@ -241,7 +378,7 @@ func Find[T any](r *web.Request, param string) (T, error) {
 		return zero, auth.ErrUnauthenticated
 	}
 
-	return applySoftDeleteScope[T](model.Query[T]().Scope(Owned[T](user.ID))).FromRoute(r, param)
+	return applySoftDeleteScope[T](model.Query[T]().Scope(ownedBuilder[T](user.ID))).FromRoute(r, param)
 }
 
 // FindByID resolves a model by ID scoped to the authenticated user (and not
@@ -254,7 +391,7 @@ func FindByID[T any](ctx context.Context, id int64) (T, error) {
 		return zero, auth.ErrUnauthenticated
 	}
 
-	return applySoftDeleteScope[T](model.Query[T]().Scope(Owned[T](user.ID))).Find(ctx, id)
+	return applySoftDeleteScope[T](model.Query[T]().Scope(ownedBuilder[T](user.ID))).Find(ctx, id)
 }
 
 // Create stamps user_id (and actor_user_id when ActorStamped) from the authenticated
@@ -294,7 +431,7 @@ func Create[T any, PT interface {
 // soft-delete columns, and unlisted columns return ErrColumnNotAllowed.
 // For SoftDeletes models, soft-deleted rows are ignored (0 rows affected).
 func Update[T Updatable](ctx context.Context, id int64, values db.Values) (int64, error) {
-	return UpdateWhere[T](ctx, func(q *model.Builder[T]) *model.Builder[T] {
+	return UpdateWhere[T](ctx, func(q *Filter[T]) *Filter[T] {
 		return q.WhereEq("id", id)
 	}, values)
 }
@@ -302,7 +439,7 @@ func Update[T Updatable](ctx context.Context, id int64, values db.Values) (int64
 // UpdateWhere updates records matching build within the authenticated user's scope,
 // wrapping build in WhereGroup before applying user_id and soft-delete filters at
 // the outer level, enforcing UpdatableColumns and TenantRefs.
-func UpdateWhere[T Updatable](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T], values db.Values) (int64, error) {
+func UpdateWhere[T Updatable](ctx context.Context, build func(*Filter[T]) *Filter[T], values db.Values) (int64, error) {
 	user := currentUser(ctx)
 	if user == nil {
 		return 0, auth.ErrUnauthenticated
@@ -320,8 +457,8 @@ func UpdateWhere[T Updatable](ctx context.Context, build func(*model.Builder[T])
 		q := model.Query[T]()
 		if build != nil {
 			q = q.WhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
-				if built := build(sub); built != nil {
-					return built
+				if built := build(&Filter[T]{b: sub}); built != nil && built.b != nil {
+					return built.b
 				}
 				return sub
 			})
@@ -411,13 +548,13 @@ func Delete[T any](ctx context.Context, id int64) (int64, error) {
 
 	if col, ok := softDeleteColumn[T](); ok {
 		return model.Query[T]().
-			Scope(Owned[T](user.ID)).
+			Scope(ownedBuilder[T](user.ID)).
 			WhereEq("id", id).
 			WhereNull(col).
 			Update(ctx, db.Values{col: date.Now(ctx)})
 	}
 
-	return model.Query[T]().Scope(Owned[T](user.ID)).WhereEq("id", id).Delete(ctx)
+	return model.Query[T]().Scope(ownedBuilder[T](user.ID)).WhereEq("id", id).Delete(ctx)
 }
 
 // SoftDelete is an explicit alias for Delete on models implementing SoftDeletes.
@@ -441,7 +578,7 @@ func Restore[T SoftDeletes](ctx context.Context, id int64) (int64, error) {
 	}
 
 	return model.Query[T]().
-		Scope(Owned[T](user.ID)).
+		Scope(ownedBuilder[T](user.ID)).
 		WhereEq("id", id).
 		WhereNotNull(col).
 		Update(ctx, db.Values{col: nil})

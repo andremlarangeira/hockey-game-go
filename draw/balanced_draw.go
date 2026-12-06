@@ -5,6 +5,7 @@ import (
 	crand "crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"slices"
@@ -13,6 +14,8 @@ import (
 )
 
 const drawAttempts = 240
+
+var cryptoRandReader io.Reader = crand.Reader
 
 // ErrInvalidArgument is the sentinel error matched via errors.Is for invalid draw inputs.
 var ErrInvalidArgument = errors.New("invalid draw argument")
@@ -111,14 +114,21 @@ func Draw(players []Player, mode string, size int, rnd func(min, max int) int, p
 	reserves := make([]Player, 0)
 
 	for attempt := 0; attempt < drawAttempts; attempt++ {
-		shuffled := shuffle(present, rnd)
+		shuffled, err := shuffle(present, rnd)
+		if err != nil {
+			return Result{}, err
+		}
 		chosen := shuffled[:participantCount]
 
 		scored := make([]scoredPlayer, participantCount)
 		for i, p := range chosen {
+			noise, err := randomInt(0, 100, rnd)
+			if err != nil {
+				return Result{}, err
+			}
 			scored[i] = scoredPlayer{
 				player: p,
-				score:  p.Level + float64(randomInt(0, 100, rnd))/100000.0,
+				score:  p.Level + float64(noise)/100000.0,
 			}
 		}
 
@@ -162,7 +172,10 @@ func Draw(players []Player, mode string, size int, rnd func(min, max int) int, p
 			for i := range indices {
 				indices[i] = i
 			}
-			order := shuffle(indices, rnd)
+			order, err := shuffle(indices, rnd)
+			if err != nil {
+				return Result{}, err
+			}
 			best = make([][]Player, teamCount)
 			for i, idx := range order {
 				best[i] = teams[idx]
@@ -212,30 +225,33 @@ func Draw(players []Player, mode string, size int, rnd func(min, max int) int, p
 	}, nil
 }
 
-func shuffle[T any](items []T, rnd func(min, max int) int) []T {
+func shuffle[T any](items []T, rnd func(min, max int) int) ([]T, error) {
 	out := slices.Clone(items)
 	for i := len(out) - 1; i > 0; i-- {
-		swap := randomInt(0, i, rnd)
+		swap, err := randomInt(0, i, rnd)
+		if err != nil {
+			return nil, err
+		}
 		out[i], out[swap] = out[swap], out[i]
 	}
-	return out
+	return out, nil
 }
 
-func randomInt(min, max int, rnd func(min, max int) int) int {
+func randomInt(min, max int, rnd func(min, max int) int) (int, error) {
 	if rnd != nil {
-		return rnd(min, max)
+		return rnd(min, max), nil
 	}
 	return cryptoRandomInt(min, max)
 }
 
-func cryptoRandomInt(min, max int) int {
+func cryptoRandomInt(min, max int) (int, error) {
 	if max <= min {
-		return min
+		return min, nil
 	}
 	span := int64(max - min + 1)
-	n, err := crand.Int(crand.Reader, big.NewInt(span))
+	n, err := crand.Int(cryptoRandReader, big.NewInt(span))
 	if err != nil {
-		panic(fmt.Sprintf("draw: crypto/rand failed: %v", err))
+		return 0, fmt.Errorf("draw: crypto/rand failed: %w", err)
 	}
-	return min + int(n.Int64())
+	return min + int(n.Int64()), nil
 }

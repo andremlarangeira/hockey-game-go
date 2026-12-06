@@ -22,6 +22,8 @@ const (
 	TeamUpdatedMessage        = "Time atualizado. As cores já estão valendo."
 	PlayerJerseyUniqueMessage = "Já existe um jogador com esse número."
 	DrawMinPlayersMessage     = "Marque pelo menos 2 jogadores presentes para sortear."
+	InvalidJSONBodyMessage    = "O corpo da requisição não é um JSON válido."
+	InvalidDataMessage        = "Os dados informados são inválidos."
 )
 
 func Required() rule.Check {

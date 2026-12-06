@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"go.laravel.com/crypt"
-	"go.laravel.com/model"
 	"go.laravel.com/numeric"
 	"go.laravel.com/storage"
 
@@ -58,14 +57,6 @@ func (Player) UpdatableColumns() []string {
 		"presence_changed_at",
 		"archived_at",
 	}
-}
-
-func ActivePlayers(q *model.Builder[Player]) *model.Builder[Player] {
-	return q.WhereNull("archived_at")
-}
-
-func ArchivedPlayers(q *model.Builder[Player]) *model.Builder[Player] {
-	return q.WhereNotNull("archived_at")
 }
 
 func (p *Player) IsArchived() bool {

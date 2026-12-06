@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -118,6 +119,31 @@ func attachRootViewData(r *web.Request, next web.Next) *web.Response {
 }
 
 func renderError(r *web.Request, err error) *web.Response {
+	if r.ExpectsJSON() {
+		if web.StatusOf(err) == http.StatusBadRequest {
+			var webErr *web.Error
+			if errors.As(err, &webErr) {
+				switch webErr.Message {
+				case "The request body is not valid JSON.", "The request body must be valid JSON.", "The request body could not be read.":
+					res := web.JSON(map[string]any{
+						"message": rules.InvalidJSONBodyMessage,
+					})
+					res.Status = http.StatusBadRequest
+					return res
+				}
+			}
+		}
+
+		if invalid, ok := errors.AsType[*web.InputError](err); ok && web.StatusOf(err) == http.StatusUnprocessableEntity {
+			res := web.JSON(map[string]any{
+				"message": formatInputErrorPtBR(invalid.Fields),
+				"errors":  invalid.Fields,
+			})
+			res.Status = http.StatusUnprocessableEntity
+			return res
+		}
+	}
+
 	if web.StatusOf(err) != http.StatusRequestEntityTooLarge {
 		return nil
 	}
@@ -151,6 +177,24 @@ func renderError(r *web.Request, err error) *web.Response {
 	}
 
 	return nil
+}
+
+func formatInputErrorPtBR(fields validation.Errors) string {
+	var messages []string
+	for _, field := range fields {
+		messages = append(messages, field.Messages...)
+	}
+
+	switch len(messages) {
+	case 0:
+		return rules.InvalidDataMessage
+	case 1:
+		return messages[0]
+	case 2:
+		return messages[0] + " (e mais 1 erro)"
+	default:
+		return fmt.Sprintf("%s (e mais %d erros)", messages[0], len(messages)-1)
+	}
 }
 
 func finishError(r *web.Request, res *web.Response, _ error) *web.Response {

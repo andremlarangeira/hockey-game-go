@@ -18,6 +18,8 @@ import (
 
 func TestDemoSeederIsIdempotentAndDoesNotRunByDefault(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
+		"PUBLIC_DISK_ROOT":   "",
+		"DEMO_SEED_ALLOW":    "",
 		"DEMO_SEED_PASSWORD": "test-demo-pass-custom",
 	}))
 
@@ -83,7 +85,10 @@ func TestDemoSeederIsIdempotentAndDoesNotRunByDefault(t *testing.T) {
 
 func TestDemoSeederBlockedInProductionWithoutAllowFlag(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
-		"APP_ENV": "production",
+		"APP_ENV":            "production",
+		"PUBLIC_DISK_ROOT":   "",
+		"DEMO_SEED_ALLOW":    "",
+		"DEMO_SEED_PASSWORD": "",
 	}))
 
 	var out bytes.Buffer
@@ -104,6 +109,7 @@ func TestDemoSeederAllowedInProductionWithFlagAndDoesNotPrintPassword(t *testing
 	const prodPass = "prod-explicit-secret-9988"
 	client := tests.New(t, laraveltest.Env(map[string]string{
 		"APP_ENV":            "production",
+		"PUBLIC_DISK_ROOT":   "",
 		"DEMO_SEED_ALLOW":    "true",
 		"DEMO_SEED_PASSWORD": prodPass,
 	}))
@@ -132,7 +138,11 @@ func TestDemoSeederRandomPasswordVariesAndPrintsOnlyInLocal(t *testing.T) {
 	// Outside local (testing), random password varies across runs and is never printed.
 	var hash1, hash2 string
 	t.Run("testing_run_1", func(t *testing.T) {
-		c1 := tests.New(t)
+		c1 := tests.New(t, laraveltest.Env(map[string]string{
+			"PUBLIC_DISK_ROOT":   "",
+			"DEMO_SEED_ALLOW":    "",
+			"DEMO_SEED_PASSWORD": "",
+		}))
 		var out1 bytes.Buffer
 		if err := seeders.RunDemo(seeders.WithDemoOutput(c1.Context(), &out1)); err != nil {
 			t.Fatalf("run 1 in testing: %v", err)
@@ -151,7 +161,11 @@ func TestDemoSeederRandomPasswordVariesAndPrintsOnlyInLocal(t *testing.T) {
 	})
 
 	t.Run("testing_run_2", func(t *testing.T) {
-		c2 := tests.New(t)
+		c2 := tests.New(t, laraveltest.Env(map[string]string{
+			"PUBLIC_DISK_ROOT":   "",
+			"DEMO_SEED_ALLOW":    "",
+			"DEMO_SEED_PASSWORD": "",
+		}))
 		var out2 bytes.Buffer
 		if err := seeders.RunDemo(seeders.WithDemoOutput(c2.Context(), &out2)); err != nil {
 			t.Fatalf("run 2 in testing: %v", err)
@@ -184,7 +198,12 @@ func TestDemoSeederRandomPasswordVariesAndPrintsOnlyInLocal(t *testing.T) {
 	var pw1, pw2 string
 	var localHash1 string
 	t.Run("local_run_1", func(t *testing.T) {
-		local1 := tests.New(t, laraveltest.Env(map[string]string{"APP_ENV": "local"}))
+		local1 := tests.New(t, laraveltest.Env(map[string]string{
+			"APP_ENV":            "local",
+			"PUBLIC_DISK_ROOT":   "",
+			"DEMO_SEED_ALLOW":    "",
+			"DEMO_SEED_PASSWORD": "",
+		}))
 		var localOut1 bytes.Buffer
 		if err := seeders.RunDemo(seeders.WithDemoOutput(local1.Context(), &localOut1)); err != nil {
 			t.Fatalf("local run 1: %v", err)
@@ -210,7 +229,12 @@ func TestDemoSeederRandomPasswordVariesAndPrintsOnlyInLocal(t *testing.T) {
 	})
 
 	t.Run("local_run_2", func(t *testing.T) {
-		local2 := tests.New(t, laraveltest.Env(map[string]string{"APP_ENV": "local"}))
+		local2 := tests.New(t, laraveltest.Env(map[string]string{
+			"APP_ENV":            "local",
+			"PUBLIC_DISK_ROOT":   "",
+			"DEMO_SEED_ALLOW":    "",
+			"DEMO_SEED_PASSWORD": "",
+		}))
 		var localOut2 bytes.Buffer
 		if err := seeders.RunDemo(seeders.WithDemoOutput(local2.Context(), &localOut2)); err != nil {
 			t.Fatalf("local run 2: %v", err)

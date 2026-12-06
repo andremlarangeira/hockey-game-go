@@ -10,12 +10,17 @@ import (
 
 	"app/database/factories"
 	"app/models"
-	"app/support"
+	"app/support/teamcolors"
 	"app/tests"
 )
 
 func TestSharedPropsForGuestAndAuthenticatedUser(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk("public"))
+	client := tests.New(t,
+		laraveltest.Env(map[string]string{
+			"APP_NAME": "Hockey Game",
+		}),
+		laraveltest.FakeDisk("public"),
+	)
 
 	client.Get("/login").
 		AssertOK().
@@ -46,7 +51,7 @@ func TestSharedPropsForGuestAndAuthenticatedUser(t *testing.T) {
 		AssertPropMissing("auth.user.remember_token").
 		AssertProp("team.id", user.ID).
 		AssertProp("team.name", "Time Teste").
-		AssertProp("team.primary_color", support.AdjustForLightText("#2563eb")).
+		AssertProp("team.primary_color", teamcolors.AdjustForLightText("#2563eb")).
 		AssertProp("team.secondary_color", "#dc2626").
 		AssertProp("team.primary_text", "#ffffff").
 		AssertProp("flash.success", nil)
@@ -66,6 +71,15 @@ func TestSharedPropsForGuestAndAuthenticatedUser(t *testing.T) {
 
 func TestRootHTMLTeamColorsNeverEmitZgotmplZOrXSS(t *testing.T) {
 	client := tests.New(t)
+
+	// Guest falls back to default green/amber CSS variables.
+	client.Get("/login").
+		AssertOK().
+		AssertDontSeeHTML("ZgotmplZ").
+		AssertSeeHTML("--team-primary: #166534;").
+		AssertSeeHTML("--team-primary-text: #ffffff;").
+		AssertSeeHTML("--team-secondary: #f59e0b;")
+
 	user := client.Create(factories.User, func(u *models.User) {
 		// Keep invalid values within varchar(7) so PostgreSQL accepts the row like SQLite.
 		u.PrimaryColor = "red;}"
@@ -78,15 +92,15 @@ func TestRootHTMLTeamColorsNeverEmitZgotmplZOrXSS(t *testing.T) {
 		AssertDontSeeHTML("ZgotmplZ").
 		AssertDontSeeHTML("--team-primary: red;}").
 		AssertDontSeeHTML("--team-secondary: blue;}").
-		AssertSeeHTML("--team-primary: #166534;").
+		AssertSeeHTML("--team-primary: #2563eb;").
 		AssertSeeHTML("--team-primary-text: #ffffff;").
-		AssertSeeHTML("--team-secondary: #f59e0b;")
+		AssertSeeHTML("--team-secondary: #dc2626;")
 
 	lightUser := client.Create(factories.User, func(u *models.User) {
 		u.PrimaryColor = "#fef08a"
 		u.SecondaryColor = "#0ea5e9"
 	})
-	wantAdjusted := support.AdjustForLightText("#fef08a")
+	wantAdjusted := teamcolors.AdjustForLightText("#fef08a")
 
 	client.ActingAs(&lightUser).
 		Get("/jogadores").

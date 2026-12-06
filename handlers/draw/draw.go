@@ -31,8 +31,8 @@ func (f *StoreInput) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	rows, err := tenancy.Query[models.Player](r, func(q *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
-		return models.ActivePlayers(q).WhereEq("present", true)
+	rows, err := tenancy.Query[models.Player](r, func(q *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
+		return tenancy.ActivePlayers(q).WhereEq("present", true)
 	}).OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
@@ -72,8 +72,8 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	rows, err := tenancy.Query[models.Player](r, func(q *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
-		return models.ActivePlayers(q).WhereEq("present", true)
+	rows, err := tenancy.Query[models.Player](r, func(q *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
+		return tenancy.ActivePlayers(q).WhereEq("present", true)
 	}).OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)

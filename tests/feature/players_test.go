@@ -265,7 +265,7 @@ func TestPlayerArchiveWithoutPhotoSucceeds(t *testing.T) {
 	if reloaded.ArchivedAt == nil || reloaded.Present {
 		t.Fatalf("expected archived_at set and present=false, got %+v", reloaded)
 	}
-	active, _ := tenancy.Query[models.Player](ctx, models.ActivePlayers).Get(ctx)
+	active, _ := tenancy.Query[models.Player](ctx, tenancy.ActivePlayers).Get(ctx)
 	if len(active) != 0 {
 		t.Fatalf("expected 0 active players, got %d", len(active))
 	}

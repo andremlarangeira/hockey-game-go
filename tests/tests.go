@@ -85,16 +85,20 @@ func DatabaseURL() string {
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
+			"APP_NAME":             "Hockey Game",
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
 			"DATABASE_URL":         DatabaseURL(),
+			"DEMO_SEED_ALLOW":      "",
+			"DEMO_SEED_PASSWORD":   "",
 			"FEATURE_STORE":        "memory",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
+			"PUBLIC_DISK_ROOT":     "",
 			"QUEUE_CONNECTION":     "sync",
 			"REGISTRATION_ENABLED": "false",
 			"SEARCH_ENGINE":        "database",

@@ -5,7 +5,12 @@ Todos os testes Go rodam em pacote puro (`app/draw`, `app/support/teamcolors`) e
 
 ## Geração do Golden (`tests/testdata/balanced_draw_golden.json`)
 
-- O arquivo `tests/testdata/balanced_draw_golden.json` foi gerado a partir do **script PHP original** (`tests/Unit/balancedDrawFixture.php` em `31ae9f0`), rodado **uma única vez** numa cópia `git archive 31ae9f0` em `/tmp` com o `php` local e `vendor` copiado do checkout, sem rede e sem banco de dados.
+- O arquivo `tests/testdata/balanced_draw_golden.json` contém **8 cenários** gerados a partir do **script PHP original** (`tests/Unit/balancedDrawFixture.php` em `31ae9f0`), rodado **uma única vez** numa cópia `git archive 31ae9f0` em `/tmp` com o `php` local e `vendor` copiado do checkout, sem rede e sem banco de dados:
+  - Cenários #0–#4: os 5 cenários originais da Fase 4 (`n=14/15/11/16/20`).
+  - Cenários #5–#7 (D2, reforço pós-revisão para matar sort instável e fixar 240 tentativas):
+    - `#5`: `n=24`, todos os níveis `3.0`, `mode="players"`, `size=4`, `seed=4242`
+    - `#6`: `n=24`, dois níveis (ids 1–12 → `2.0`, 13–24 → `4.0`), `mode="players"`, `size=4`, `seed=777`
+    - `#7`: `n=25`, dois níveis (par `2.0`, ímpar `5.0`), `mode="teams"`, `size=4`, `seed=2026`
 - A cópia temporária foi apagada após a geração; o golden foi mantido no repositório para validação cruzada entre Go (`draw/balanced_draw_golden_test.go`) e TypeScript (`tests/Unit/balancedDraw.test.mjs`).
 - **PHP não é usado** em runtime, em testes unitários, em testes de feature ou em CI. `tests/Unit/balancedDrawFixture.php` não existe neste repositório.
 
@@ -39,17 +44,23 @@ Todos os testes Go rodam em pacote puro (`app/draw`, `app/support/teamcolors`) e
 
 | Arquivo :: Função | Cobertura |
 |---|---|
-| `draw/balanced_draw_golden_test.go :: TestBalancedDrawMatchesGoldenScenarios` | Valida os 5 cenários do `tests/testdata/balanced_draw_golden.json` com LCG semeado (`state=(state*73+19)%1000003`): IDs, ordem, reservas, nomes, cores, `total`/`average` (`1e-9`) e serialização JSON (`"reserves":[]`) |
+| `draw/balanced_draw_golden_test.go :: TestBalancedDrawMatchesGoldenScenarios` | Valida os **8 cenários** do `tests/testdata/balanced_draw_golden.json` com LCG semeado (`state=(state*73+19)%1000003`): IDs, ordem, reservas, nomes, cores, `total`/`average` (`1e-9`) e serialização JSON (`"reserves":[]`) |
 | `draw/balanced_draw_golden_test.go :: TestBalancedDrawGoldenIsSeedSensitive` | Prova que o teste do golden é discriminante alterando a semente (`seed+1`) |
+| `draw/balanced_draw_golden_test.go :: TestBalancedDrawConsumesExpectedRndCalls` | Pina exatamente `drawAttempts=240` no cenário #5 (`n=24`, todos `3.0`, `mode="players"`, `size=4`, `seed=4242`): `240*((n-1)+participantCount)+(teamCount-1) = 11285` chamadas ao `rnd` |
 | `draw/balanced_draw_test.go :: TestSeededDrawIsDeterministic` | Mesma semente produz saída idêntica |
 | `draw/balanced_draw_test.go :: TestDrawDoesNotMutateInputPlayersSlice` | Garante imutabilidade do slice de entrada |
 | `draw/balanced_draw_test.go :: TestCryptoRandomIntRespectsBounds` | Valida `crypto/rand` uniforme sem viés dentro de `[min, max]` e caso `min == max` |
+| `draw/balanced_draw_test.go :: TestDrawPropagatesCryptoRandErrorWithoutPanic` | Garante retorno de `error` (sem `panic`) quando `crypto/rand` falha (D6) |
 | `draw/balanced_draw_test.go :: TestDrawPackageHasNoLaravelImports` | AST check garantindo que `draw/` e `support/teamcolors/` não importam `go.laravel.com` |
+| `support/teamcolors/teamcolors_test.go` + `support/teamcolors_test.go` | Cobertura unificada de `IsValidHex`, `NormalizeHex`, `AdjustForLightText` (`#2563eb`/`#dc2626` para usuário autenticado) e `ResolveTeamTheme` (visitante `#166534`/`#f59e0b`, D4) |
+| `tests/feature/tenant_isolation_test.go :: TestTenancyFilterExposesNoWriteOrRawMethods` + `TestHandlersDoNotBypassTenancy` | G1: reflexão proibindo mutação/raw/`*model.Builder` em `tenancy.Filter[T]`, `WhereGroup` aninhado seguro e lint AST varrendo também `services/`, `jobs/`, `listeners/`, `commands/` e `bootstrap/` (com fixtures sintéticos) |
+| `tests/feature/boot_config_test.go :: TestSuiteIsHermeticAgainstPollutedShellEnv` | D5: garante que `PUBLIC_DISK_ROOT`, `APP_NAME` e `DEMO_SEED_*` poluídos no shell são isolados via `laraveltest.Env` |
 | `tests/feature/draw_test.go :: TestDrawStorePersistsSessionOnlyOnSuccess` | Sessão `draw_mode`/`draw_size` persiste após `200` e permanece inalterada em `422` |
 | `tests/feature/draw_test.go :: TestDrawStoreValidationErrorsInPortuguese` | Erros `422` em pt-BR para `mode`/`size` inválidos, ausentes, não numéricos e limites de domínio (`errors.size`) |
+| `tests/feature/draw_test.go :: TestDrawStoreMalformedJSONAndMultiFieldErrorsInPortuguese` | D7: `400` de JSON malformado e `422` multi-campo `(e mais 1 erro)` traduzidos para pt-BR no servidor |
 | `tests/feature/draw_test.go :: TestDrawStoreCSRFProtection` | `419` sem token/origin ou `cross-site`, e `200` com `X-CSRF-TOKEN` |
-| `tests/Unit/balancedDraw.test.mjs` | Valida `balancedDraw.ts` contra os 5 cenários do `tests/testdata/balanced_draw_golden.json` sem executar `php` |
-| `tests/Unit/matchQueue.test.mjs` | Valida `extractHttpError` com respostas `419`, `429`, `401`, `422` e `null` usadas por `draw/Index.vue` |
+| `tests/Unit/balancedDraw.test.mjs` | Valida `balancedDraw.ts` contra os **8 cenários** do `tests/testdata/balanced_draw_golden.json` e pina `240` tentativas (`11285` chamadas ao `rnd` no cenário #5), sem executar `php` |
+| `tests/Unit/matchQueue.test.mjs` | Valida `extractHttpError` com respostas `419`, `429`, `401`, `422`, `400` JSON inválido e sufixos `(and N more error(s))` usadas por `draw/Index.vue` (D7) |
 
 ## Cobertura de Rotas
 

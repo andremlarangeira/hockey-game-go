@@ -95,12 +95,12 @@ func (f *SyncPresenceInput) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	active, err := tenancy.Query[models.Player](r, models.ActivePlayers).OrderBy("name").Get(r)
+	active, err := tenancy.Query[models.Player](r, tenancy.ActivePlayers).OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	archived, err := tenancy.Query[models.Player](r, models.ArchivedPlayers).OrderBy("name").Get(r)
+	archived, err := tenancy.Query[models.Player](r, tenancy.ArchivedPlayers).OrderBy("name").Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -283,7 +283,7 @@ func PresenceAll(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := tenancy.UpdateWhere[models.Player](r, models.ActivePlayers, db.Values{
+	if _, err := tenancy.UpdateWhere[models.Player](r, tenancy.ActivePlayers, db.Values{
 		"present":             form.Present,
 		"presence_changed_at": date.Now(r),
 	}); err != nil {
@@ -330,8 +330,8 @@ func syncPresence(
 	err := db.Transaction(ctx, func(txCtx context.Context) error {
 		byID := make(map[int64]*models.Player, len(ids))
 		if len(ids) > 0 {
-			loaded, err := tenancy.Query[models.Player](txCtx, func(q *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
-				return models.ActivePlayers(q).WhereIn("id", ids)
+			loaded, err := tenancy.Query[models.Player](txCtx, func(q *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
+				return tenancy.ActivePlayers(q).WhereIn("id", ids)
 			}).Get(txCtx)
 			if err != nil {
 				return err

@@ -11,7 +11,7 @@ import (
 	"app/database/factories"
 	"app/models"
 	"app/rules"
-	"app/support"
+	"app/support/teamcolors"
 	"app/tests"
 )
 
@@ -186,7 +186,7 @@ func TestTeamRemoveLogoDeletesFileAndUpdatesShare(t *testing.T) {
 		AssertOK().
 		AssertProp("team.name", "Sem Escudo Agora").
 		AssertProp("team.logo_url", nil).
-		AssertProp("team.primary_color", support.AdjustForLightText("#fef08a")).
+		AssertProp("team.primary_color", teamcolors.AdjustForLightText("#fef08a")).
 		AssertProp("team.secondary_color", "#0ea5e9")
 }
 

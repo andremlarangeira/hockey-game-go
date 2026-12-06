@@ -122,16 +122,20 @@ func newModelIsolationClient[T tenancy.Updatable](t *testing.T, routeSlug string
 
 	return laraveltest.New(t, opts,
 		laraveltest.Env(map[string]string{
+			"APP_NAME":             "Hockey Game",
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
 			"DATABASE_URL":         tests.DatabaseURL(),
+			"DEMO_SEED_ALLOW":      "",
+			"DEMO_SEED_PASSWORD":   "",
 			"FEATURE_STORE":        "memory",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
+			"PUBLIC_DISK_ROOT":     "",
 			"QUEUE_CONNECTION":     "sync",
 			"REGISTRATION_ENABLED": "false",
 			"SEARCH_ENGINE":        "database",
@@ -194,7 +198,7 @@ func runTenantIsolationSuite[T tenancy.Updatable, PT interface {
 		}
 
 		// OrWhereEq inside build must NOT leak tenant B's record.
-		orItems, err := tenancy.Query[T](ctxA, func(q *model.Builder[T]) *model.Builder[T] {
+		orItems, err := tenancy.Query[T](ctxA, func(q *tenancy.Filter[T]) *tenancy.Filter[T] {
 			return q.WhereEq(spec.filterCol, spec.filterMine).OrWhereEq(spec.filterCol, spec.filterOther)
 		}).Get(ctxA)
 		if err != nil {
@@ -204,7 +208,7 @@ func runTenantIsolationSuite[T tenancy.Updatable, PT interface {
 			t.Fatalf("tenancy leak via OrWhereEq: got %d items (want 1 with id=%d)", len(orItems), mineID)
 		}
 
-		isolatedOr, err := tenancy.Query[T](ctxA, func(q *model.Builder[T]) *model.Builder[T] {
+		isolatedOr, err := tenancy.Query[T](ctxA, func(q *tenancy.Filter[T]) *tenancy.Filter[T] {
 			return q.OrWhereEq(spec.filterCol, spec.filterOther)
 		}).Get(ctxA)
 		if err != nil {
@@ -1194,7 +1198,7 @@ func TestTenantIsolation_ChampionshipGameEvent(t *testing.T) {
 			t.Fatalf("expected only active event %d for tenant A, got %+v", activeA.ID, visibleA)
 		}
 
-		orQueryA, err := tenancy.Query[models.ChampionshipGameEvent](ctxA, func(q *model.Builder[models.ChampionshipGameEvent]) *model.Builder[models.ChampionshipGameEvent] {
+		orQueryA, err := tenancy.Query[models.ChampionshipGameEvent](ctxA, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
 			return q.WhereEq("elapsed_seconds", activeA.ElapsedSeconds).
 				OrWhereEq("elapsed_seconds", toDeleteA.ElapsedSeconds).
 				OrWhereEq("elapsed_seconds", activeB.ElapsedSeconds).
@@ -1237,7 +1241,7 @@ func TestTenantIsolation_ChampionshipGameEvent(t *testing.T) {
 		if len(trashedA) != 3 {
 			t.Fatalf("QueryWithTrashed tenant A count = %d, want 3", len(trashedA))
 		}
-		trashedOrA, err := tenancy.QueryWithTrashed[models.ChampionshipGameEvent](ctxA, func(q *model.Builder[models.ChampionshipGameEvent]) *model.Builder[models.ChampionshipGameEvent] {
+		trashedOrA, err := tenancy.QueryWithTrashed[models.ChampionshipGameEvent](ctxA, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
 			return q.WhereEq("elapsed_seconds", toDeleteA.ElapsedSeconds).
 				OrWhereEq("elapsed_seconds", activeB.ElapsedSeconds).
 				OrWhereEq("elapsed_seconds", deletedB.ElapsedSeconds)

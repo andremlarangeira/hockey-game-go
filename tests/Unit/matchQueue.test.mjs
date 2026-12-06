@@ -508,3 +508,52 @@ assert.equal(
     extractHttpError(null, 500, drawFallback),
     'Não foi possível sortear.',
 );
+
+// 9. Tradução de 400 JSON inválido e sufixos "(and N more error(s))" em 422 (D7)
+assert.equal(
+    extractHttpError(
+        { message: 'The request body is not valid JSON.' },
+        400,
+        drawFallback,
+    ),
+    'O corpo da requisição não é um JSON válido.',
+);
+assert.equal(
+    extractMatchError(
+        { message: 'The request body must be valid JSON.' },
+        400,
+    ),
+    'O corpo da requisição não é um JSON válido.',
+);
+assert.equal(
+    extractHttpError(
+        { message: 'O campo modo é obrigatório. (and 1 more error)' },
+        422,
+        drawFallback,
+    ),
+    'O campo modo é obrigatório. (e mais 1 erro)',
+);
+assert.equal(
+    extractHttpError(
+        { message: 'O campo modo é obrigatório. (and 3 more errors)' },
+        422,
+        drawFallback,
+    ),
+    'O campo modo é obrigatório. (e mais 3 erros)',
+);
+assert.equal(
+    extractHttpError(
+        { message: 'The given data was invalid. (and 2 more errors)' },
+        422,
+        drawFallback,
+    ),
+    'Não foi possível sortear.',
+);
+assert.equal(
+    extractHttpError({ message: '(and 1 more error)' }, 422, drawFallback),
+    'Não foi possível sortear.',
+);
+assert.equal(
+    extractMatchError({ message: 'Bad Request' }, 400),
+    'A partida foi recusada pelo servidor (HTTP 400).',
+);

@@ -111,8 +111,9 @@ func TestUpdatingPasswordLogsOutOtherSessions(t *testing.T) {
 
 func TestPasswordUpdateEnforcesProductionPolicy(t *testing.T) {
 	client := tests.New(t, laraveltest.Env(map[string]string{
-		"APP_ENV": "production",
-		"APP_URL": "http://example.com",
+		"APP_ENV":          "production",
+		"APP_URL":          "http://example.com",
+		"PUBLIC_DISK_ROOT": "",
 	}))
 	user := client.Create(factories.User)
 

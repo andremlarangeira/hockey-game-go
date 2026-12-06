@@ -3,13 +3,17 @@ package feature_test
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/laraveltest"
 
 	"app/bootstrap"
+	"app/database/seeders"
+	"app/tests"
 )
 
 func randomAppKeyForTest(t *testing.T) string {
@@ -61,4 +65,24 @@ func TestPublicDiskRootRejectedInProductionWithoutLeakingValue(t *testing.T) {
 		t.Fatalf("expected local boot with PUBLIC_DISK_ROOT to succeed, got %v", err)
 	}
 	_ = localApp.Close()
+}
+
+func TestSuiteIsHermeticAgainstPollutedShellEnv(t *testing.T) {
+	t.Setenv("PUBLIC_DISK_ROOT", "/tmp/polluted-shell-public-root")
+	t.Setenv("APP_NAME", "Nome Poluido Do Shell")
+	t.Setenv("DEMO_SEED_ALLOW", "true")
+	t.Setenv("DEMO_SEED_PASSWORD", "polluted-shell-pass")
+
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"APP_ENV": "production",
+		"APP_URL": "http://example.com",
+	}))
+
+	client.Get("/login").
+		AssertOK().
+		AssertProp("name", "Hockey Game")
+
+	if err := seeders.RunDemo(client.Context()); !errors.Is(err, seeders.ErrDemoSeederDisabledInProduction) {
+		t.Fatalf("expected polluted shell DEMO_SEED_ALLOW to be cleared by tests.New, got err=%v", err)
+	}
 }

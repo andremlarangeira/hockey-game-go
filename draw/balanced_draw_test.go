@@ -407,13 +407,17 @@ func TestDrawDoesNotMutateInputPlayersSlice(t *testing.T) {
 }
 
 func TestCryptoRandomIntRespectsBounds(t *testing.T) {
-	if got := cryptoRandomInt(7, 7); got != 7 {
-		t.Fatalf("cryptoRandomInt(7, 7) = %d, want 7", got)
+	got, err := cryptoRandomInt(7, 7)
+	if err != nil || got != 7 {
+		t.Fatalf("cryptoRandomInt(7, 7) = (%d, %v), want (7, nil)", got, err)
 	}
 
 	seen := make(map[int]bool, 101)
 	for range 5000 {
-		v := cryptoRandomInt(0, 100)
+		v, err := cryptoRandomInt(0, 100)
+		if err != nil {
+			t.Fatalf("cryptoRandomInt(0, 100) error: %v", err)
+		}
 		if v < 0 || v > 100 {
 			t.Fatalf("cryptoRandomInt(0, 100) out of bounds: %d", v)
 		}
@@ -421,6 +425,29 @@ func TestCryptoRandomIntRespectsBounds(t *testing.T) {
 	}
 	if !seen[0] || !seen[100] || len(seen) < 95 {
 		t.Fatalf("expected cryptoRandomInt(0, 100) to cover bounds uniformly, got %d distinct values (0=%v, 100=%v)", len(seen), seen[0], seen[100])
+	}
+}
+
+type failingReader struct {
+	err error
+}
+
+func (f failingReader) Read([]byte) (int, error) {
+	return 0, f.err
+}
+
+func TestDrawPropagatesCryptoRandErrorWithoutPanic(t *testing.T) {
+	orig := cryptoRandReader
+	sentinel := errors.New("entropy unavailable")
+	cryptoRandReader = failingReader{err: sentinel}
+	defer func() { cryptoRandReader = orig }()
+
+	if _, err := cryptoRandomInt(0, 10); !errors.Is(err, sentinel) {
+		t.Fatalf("cryptoRandomInt error = %v, want wrapping %v", err, sentinel)
+	}
+
+	if _, err := Draw(drawPlayers(8), "players", 4, nil, "", ""); !errors.Is(err, sentinel) {
+		t.Fatalf("Draw error = %v, want wrapping %v", err, sentinel)
 	}
 }
 

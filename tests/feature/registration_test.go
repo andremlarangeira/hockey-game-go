@@ -88,22 +88,22 @@ func TestRegistrationDefaultsToDisabledAndRespectsEnvOverride(t *testing.T) {
 	}{
 		{
 			name:    "local defaults to disabled",
-			env:     map[string]string{"APP_ENV": "local", "REGISTRATION_ENABLED": ""},
+			env:     map[string]string{"APP_ENV": "local", "REGISTRATION_ENABLED": "", "PUBLIC_DISK_ROOT": "", "DEMO_SEED_ALLOW": "", "DEMO_SEED_PASSWORD": ""},
 			enabled: false,
 		},
 		{
 			name:    "testing defaults to disabled",
-			env:     map[string]string{"APP_ENV": "testing", "REGISTRATION_ENABLED": ""},
+			env:     map[string]string{"APP_ENV": "testing", "REGISTRATION_ENABLED": "", "PUBLIC_DISK_ROOT": "", "DEMO_SEED_ALLOW": "", "DEMO_SEED_PASSWORD": ""},
 			enabled: false,
 		},
 		{
 			name:    "production defaults to disabled",
-			env:     map[string]string{"APP_ENV": "production", "APP_URL": "http://example.com", "REGISTRATION_ENABLED": ""},
+			env:     map[string]string{"APP_ENV": "production", "APP_URL": "http://example.com", "REGISTRATION_ENABLED": "", "PUBLIC_DISK_ROOT": "", "DEMO_SEED_ALLOW": "", "DEMO_SEED_PASSWORD": ""},
 			enabled: false,
 		},
 		{
 			name:    "explicit true enables registration in production",
-			env:     map[string]string{"APP_ENV": "production", "APP_URL": "http://example.com", "REGISTRATION_ENABLED": "true"},
+			env:     map[string]string{"APP_ENV": "production", "APP_URL": "http://example.com", "REGISTRATION_ENABLED": "true", "PUBLIC_DISK_ROOT": "", "DEMO_SEED_ALLOW": "", "DEMO_SEED_PASSWORD": ""},
 			enabled: true,
 		},
 	} {
@@ -166,6 +166,9 @@ func TestRegistrationPasswordPolicyInProduction(t *testing.T) {
 		"APP_ENV":              "production",
 		"APP_URL":              "http://example.com",
 		"REGISTRATION_ENABLED": "true",
+		"PUBLIC_DISK_ROOT":     "",
+		"DEMO_SEED_ALLOW":      "",
+		"DEMO_SEED_PASSWORD":   "",
 	}))
 
 	client.From("/register").

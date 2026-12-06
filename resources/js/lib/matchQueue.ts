@@ -110,6 +110,17 @@ export function defaultHttpErrorMessage(status: number): string {
     return 'Não foi possível enviar a partida.';
 }
 
+const INVALID_JSON_BODY_PT_BR = 'O corpo da requisição não é um JSON válido.';
+
+const INVALID_JSON_ENGLISH_MESSAGES = new Set([
+    'the request body is not valid json.',
+    'the request body is not valid json',
+    'the request body must be valid json.',
+    'the request body must be valid json',
+    'the request body could not be read.',
+    'the request body could not be read',
+]);
+
 const GENERIC_ENGLISH_HTTP_MESSAGES = new Set([
     'the given data was invalid.',
     'unprocessable content',
@@ -127,7 +138,12 @@ const GENERIC_ENGLISH_HTTP_MESSAGES = new Set([
     'unauthenticated',
     'this action is unauthorized.',
     'not found',
+    'bad request',
+    'bad request.',
+    ...INVALID_JSON_ENGLISH_MESSAGES,
 ]);
+
+const MORE_ERRORS_SUFFIX_RE = /\s*\(and\s+(\d+)\s+more\s+errors?\)\s*$/i;
 
 export function extractHttpError(
     data:
@@ -160,7 +176,25 @@ export function extractHttpError(
 
     if (typeof data?.message === 'string' && data.message.trim() !== '') {
         const msg = data.message.trim();
-        if (!GENERIC_ENGLISH_HTTP_MESSAGES.has(msg.toLowerCase())) {
+        const lower = msg.toLowerCase();
+        if (INVALID_JSON_ENGLISH_MESSAGES.has(lower)) {
+            return INVALID_JSON_BODY_PT_BR;
+        }
+        const suffixMatch = MORE_ERRORS_SUFFIX_RE.exec(msg);
+        if (suffixMatch) {
+            const base = msg.slice(0, suffixMatch.index).trim();
+            if (
+                base === '' ||
+                GENERIC_ENGLISH_HTTP_MESSAGES.has(base.toLowerCase())
+            ) {
+                return fallbackForStatus(status);
+            }
+            const count = Number.parseInt(suffixMatch[1]!, 10);
+            const translatedSuffix =
+                count === 1 ? '(e mais 1 erro)' : `(e mais ${count} erros)`;
+            return `${base} ${translatedSuffix}`;
+        }
+        if (!GENERIC_ENGLISH_HTTP_MESSAGES.has(lower)) {
             return msg;
         }
     }

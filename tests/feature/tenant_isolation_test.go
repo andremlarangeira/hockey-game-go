@@ -132,16 +132,20 @@ func newTenantIsolationClient(t *testing.T) *laraveltest.Client {
 
 	client := laraveltest.New(t, opts,
 		laraveltest.Env(map[string]string{
+			"APP_NAME":             "Hockey Game",
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
 			"DATABASE_URL":         tests.DatabaseURL(),
+			"DEMO_SEED_ALLOW":      "",
+			"DEMO_SEED_PASSWORD":   "",
 			"FEATURE_STORE":        "memory",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
+			"PUBLIC_DISK_ROOT":     "",
 			"QUEUE_CONNECTION":     "sync",
 			"REGISTRATION_ENABLED": "false",
 			"SEARCH_ENGINE":        "database",
@@ -277,7 +281,7 @@ func TestTenantQueryOrWhereDoesNotLeakOtherTenants(t *testing.T) {
 
 	ctxA := client.ActingAs(&first).Context()
 
-	items, err := tenancy.Query[tenantItem](ctxA, func(q *model.Builder[tenantItem]) *model.Builder[tenantItem] {
+	items, err := tenancy.Query[tenantItem](ctxA, func(q *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
 		return q.WhereEq("title", mine.Title).OrWhereEq("title", theirs.Title)
 	}).Get(ctxA)
 	if err != nil {
@@ -290,7 +294,7 @@ func TestTenantQueryOrWhereDoesNotLeakOtherTenants(t *testing.T) {
 		t.Fatalf("unexpected item returned: %+v", items[0])
 	}
 
-	onlyOtherTitle, err := tenancy.Query[tenantItem](ctxA, func(q *model.Builder[tenantItem]) *model.Builder[tenantItem] {
+	onlyOtherTitle, err := tenancy.Query[tenantItem](ctxA, func(q *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
 		return q.OrWhereEq("title", theirs.Title)
 	}).Get(ctxA)
 	if err != nil {
@@ -298,6 +302,18 @@ func TestTenantQueryOrWhereDoesNotLeakOtherTenants(t *testing.T) {
 	}
 	if len(onlyOtherTitle) != 0 {
 		t.Fatalf("tenancy leak on isolated OrWhereEq: got %d items, want 0 (%+v)", len(onlyOtherTitle), onlyOtherTitle)
+	}
+
+	nestedGroupItems, err := tenancy.Query[tenantItem](ctxA, func(q *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
+		return q.WhereGroup(func(sub *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
+			return sub.WhereEq("title", mine.Title).OrWhereEq("title", theirs.Title)
+		})
+	}).Get(ctxA)
+	if err != nil {
+		t.Fatalf("tenancy.Query with nested WhereGroup: %v", err)
+	}
+	if len(nestedGroupItems) != 1 || nestedGroupItems[0].ID != mine.ID {
+		t.Fatalf("tenancy leak on nested WhereGroup: got %d items (%+v)", len(nestedGroupItems), nestedGroupItems)
 	}
 }
 
@@ -494,7 +510,7 @@ func TestTenancyUpdateWhereAndUpdateCurrentUser(t *testing.T) {
 	}
 
 	// UpdateWhere with OrWhereEq must still stay scoped to userA.
-	affected, err := tenancy.UpdateWhere[tenantItem](ctxA, func(q *model.Builder[tenantItem]) *model.Builder[tenantItem] {
+	affected, err := tenancy.UpdateWhere[tenantItem](ctxA, func(q *tenancy.Filter[tenantItem]) *tenancy.Filter[tenantItem] {
 		return q.WhereEq("title", "A1").OrWhereEq("title", "B1")
 	}, db.Values{"title": "Atualizado A"})
 	if err != nil {
@@ -580,6 +596,74 @@ func TestTenancyReaderExposesNoWriteOrFilterMethods(t *testing.T) {
 	}
 }
 
+func TestTenancyFilterExposesNoWriteOrRawMethods(t *testing.T) {
+	filterType := reflect.TypeFor[*tenancy.Filter[models.Player]]()
+	builderType := reflect.TypeFor[*model.Builder[models.Player]]()
+	queryType := reflect.TypeFor[*db.Query]()
+	groupCallbackType := reflect.TypeFor[func(*tenancy.Filter[models.Player]) *tenancy.Filter[models.Player]]()
+
+	forbiddenNames := map[string]bool{
+		"Update": true, "Delete": true, "ForceDelete": true,
+		"Upsert": true, "UpsertSet": true, "Increment": true, "Decrement": true,
+		"Insert": true, "InsertOrIgnore": true, "InsertGetID": true, "InsertUsing": true,
+		"InsertReturning": true, "UpdateOrInsert": true, "UpdateReturning": true,
+		"DeleteReturning": true, "Truncate": true, "Create": true, "Save": true,
+		"Destroy": true, "ToSQL": true, "Builder": true, "Query": true,
+		"FromRoute": true, "FromRouteBy": true, "Find": true, "FindMany": true, "Sole": true,
+		"Get": true, "First": true, "Count": true, "Exists": true, "Paginate": true,
+		"Select": true, "With": true, "WithCount": true, "OrderBy": true, "OrderByDesc": true,
+		"Limit": true, "Offset": true, "Scope": true,
+		"WhereExists": true, "WhereNotExists": true, "WhereSub": true,
+	}
+
+	present := make(map[string]bool, filterType.NumMethod())
+	for i := range filterType.NumMethod() {
+		m := filterType.Method(i)
+		present[m.Name] = true
+
+		if forbiddenNames[m.Name] {
+			t.Fatalf("tenancy.Filter must not expose write/exec/raw method %s", m.Name)
+		}
+		for _, prefix := range []string{"Raw", "Join", "Lock"} {
+			if strings.HasPrefix(m.Name, prefix) {
+				t.Fatalf("tenancy.Filter must not expose method %s", m.Name)
+			}
+		}
+		if strings.Contains(m.Name, "Raw") {
+			t.Fatalf("tenancy.Filter must not expose raw SQL method %s", m.Name)
+		}
+
+		for inIdx := 1; inIdx < m.Type.NumIn(); inIdx++ {
+			arg := m.Type.In(inIdx)
+			if arg == builderType || arg == queryType {
+				t.Fatalf("tenancy.Filter.%s accepts raw %v, leaking unscoped builder", m.Name, arg)
+			}
+		}
+		for outIdx := range m.Type.NumOut() {
+			ret := m.Type.Out(outIdx)
+			if ret == builderType || ret == queryType {
+				t.Fatalf("tenancy.Filter.%s returns raw %v, leaking unscoped builder", m.Name, ret)
+			}
+		}
+	}
+
+	for _, groupMethod := range []string{"WhereGroup", "OrWhereGroup"} {
+		m, ok := filterType.MethodByName(groupMethod)
+		if !ok {
+			t.Fatalf("expected tenancy.Filter to expose %s", groupMethod)
+		}
+		if m.Type.NumIn() != 2 || m.Type.In(1) != groupCallbackType {
+			t.Fatalf("tenancy.Filter.%s parameter type = %v, want %v", groupMethod, m.Type.In(1), groupCallbackType)
+		}
+	}
+
+	for _, wantPred := range []string{"Where", "WhereEq", "OrWhereEq", "WhereIn", "WhereNull", "WhereNotNull", "WhereGroup", "OrWhereGroup"} {
+		if !present[wantPred] {
+			t.Fatalf("expected tenancy.Filter to expose predicate method %s", wantPred)
+		}
+	}
+}
+
 func TestHandlersDoNotBypassTenancy(t *testing.T) {
 	// Verify AST detector itself catches model.* and db.* violations.
 	badSrc := `package bad
@@ -641,7 +725,7 @@ func RawLeak(ctx context.Context) {
 		}
 	}
 
-	// Verify B2 builder/reader mutation methods are caught while disk.Delete stays allowed.
+	// Verify G1/B2 filter/reader mutation methods are caught while disk.Delete stays allowed.
 	builderLeakSrc := `package bad
 import (
 	"go.laravel.com/storage"
@@ -653,10 +737,14 @@ func LeakViaBuilder(r *web.Request) {
 	_, _ = tenancy.Query[models.Player](r, nil).Update(r, nil)
 	q := tenancy.Query[models.Player](r, nil)
 	_, _ = q.Delete(r)
-	_, _ = tenancy.Query[models.Player](r, func(b *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
+	_, _ = tenancy.Query[models.Player](r, func(b *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
 		_, _ = b.Update(r, nil)
 		return b
 	}).Get(r)
+	_, _ = tenancy.UpdateWhere[models.Player](r, func(b *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
+		_, _ = b.Delete(r)
+		return b
+	}, nil)
 	disk := storage.Use("public")
 	_ = disk.Delete(r, "jogadores/1/ok.png")
 }
@@ -667,18 +755,94 @@ func LeakViaBuilder(r *web.Request) {
 		t.Fatalf("parse builder leak self-check snippet: %v", err)
 	}
 	bViolations := checkHandlersTenancyAST(bFset, bAST, builderLeakSrc)
-	if len(bViolations) != 3 {
-		t.Fatalf("expected 3 builder-method self-check violations (and 0 for disk.Delete), got %d: %v", len(bViolations), bViolations)
+	if len(bViolations) != 4 {
+		t.Fatalf("expected 4 builder/filter-method self-check violations (and 0 for disk.Delete), got %d: %v", len(bViolations), bViolations)
 	}
 	bJoined := strings.Join(bViolations, "\n")
 	for _, want := range []string{".Update(", ".Delete("} {
 		if !strings.Contains(bJoined, want) {
-			t.Fatalf("expected builder self-check violations to contain %q, got:\n%s", want, bJoined)
+			t.Fatalf("expected builder/filter self-check violations to contain %q, got:\n%s", want, bJoined)
+		}
+	}
+
+	// Verify broadened directory coverage against synthetic files in services, jobs, listeners, commands, bootstrap.
+	expectedCheckedDirs := []string{"handlers", "services", "jobs", "listeners", "commands", "bootstrap"}
+	syntheticRoot := t.TempDir()
+	for _, dir := range expectedCheckedDirs {
+		if err := os.MkdirAll(filepath.Join(syntheticRoot, dir), 0o755); err != nil {
+			t.Fatalf("mkdir synthetic %s: %v", dir, err)
+		}
+		badPath := filepath.Join(syntheticRoot, dir, "leak.go")
+		badContent := fmt.Sprintf(`package %s
+import (
+	"context"
+	"app/models"
+	"app/tenancy"
+)
+func Leak(ctx context.Context) {
+	_, _ = tenancy.Query[models.Player](ctx, func(q *tenancy.Filter[models.Player]) *tenancy.Filter[models.Player] {
+		_, _ = q.Update(ctx, nil)
+		return q
+	}).Get(ctx)
+}
+`, dir)
+		if err := os.WriteFile(badPath, []byte(badContent), 0o644); err != nil {
+			t.Fatalf("write synthetic %s: %v", badPath, err)
+		}
+	}
+	// Excluded dirs and *_test.go must stay ignored.
+	for _, excluded := range []string{"tenancy", "models", "database"} {
+		if err := os.MkdirAll(filepath.Join(syntheticRoot, excluded), 0o755); err != nil {
+			t.Fatalf("mkdir excluded %s: %v", excluded, err)
+		}
+		if err := os.WriteFile(filepath.Join(syntheticRoot, excluded, "ok.go"), []byte(`package ok
+import "go.laravel.com/model"
+func Ok() { _ = model.Query[int]() }
+`), 0o644); err != nil {
+			t.Fatalf("write excluded ok.go: %v", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(syntheticRoot, "services", "ignored_test.go"), []byte(`package services
+import "go.laravel.com/model"
+func TestOk() { _ = model.Query[int]() }
+`), 0o644); err != nil {
+		t.Fatalf("write ignored_test.go: %v", err)
+	}
+
+	synViolations, synVisited, err := lintTenancyRepo(syntheticRoot)
+	if err != nil {
+		t.Fatalf("walk synthetic repo: %v", err)
+	}
+	if len(synViolations) != len(expectedCheckedDirs) {
+		t.Fatalf("expected %d synthetic violations across %v, got %d: %v", len(expectedCheckedDirs), expectedCheckedDirs, len(synViolations), synViolations)
+	}
+	for _, dir := range expectedCheckedDirs {
+		if !synVisited[dir] {
+			t.Fatalf("expected synthetic walk to visit %q", dir)
 		}
 	}
 
 	root := findRepoRoot(t)
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	violations, visitedDirs, err := lintTenancyRepo(root)
+	if err != nil {
+		t.Fatalf("walk repo: %v", err)
+	}
+	for _, dir := range expectedCheckedDirs {
+		info, statErr := os.Stat(filepath.Join(root, dir))
+		if statErr == nil && info.IsDir() && !visitedDirs[dir] {
+			t.Fatalf("expected repo tenancy lint walk to visit existing directory %q", dir)
+		}
+	}
+	for _, v := range violations {
+		t.Error(v)
+	}
+}
+
+func lintTenancyRepo(root string) ([]string, map[string]bool, error) {
+	var violations []string
+	visitedDirs := make(map[string]bool)
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -698,6 +862,7 @@ func LeakViaBuilder(r *web.Request) {
 			case "tenancy", "models", "database":
 				return fs.SkipDir
 			}
+			visitedDirs[filepath.ToSlash(rel)] = true
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -715,13 +880,12 @@ func LeakViaBuilder(r *web.Request) {
 			return parseErr
 		}
 		for _, v := range checkHandlersTenancyAST(fileSet, parsed, src) {
-			t.Errorf("%s: %s", path, v)
+			violations = append(violations, fmt.Sprintf("%s: %s", path, v))
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("walk repo: %v", err)
-	}
+
+	return violations, visitedDirs, err
 }
 
 var forbiddenBuilderMethods = map[string]bool{
@@ -925,7 +1089,7 @@ func typeMentionsBuilderOrQuery(expr ast.Expr, modelAliases, dbAliases, tenancyA
 		if !ok {
 			return true
 		}
-		if (tenancyAliases[pkgIdent.Name] && (sel.Sel.Name == "Builder" || sel.Sel.Name == "Reader")) ||
+		if (tenancyAliases[pkgIdent.Name] && (sel.Sel.Name == "Builder" || sel.Sel.Name == "Reader" || sel.Sel.Name == "Filter")) ||
 			(modelAliases[pkgIdent.Name] && sel.Sel.Name == "Builder") ||
 			(dbAliases[pkgIdent.Name] && sel.Sel.Name == "Query") {
 			found = true
