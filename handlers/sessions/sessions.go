@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/rate"
 	"go.laravel.com/validation"
@@ -33,6 +34,20 @@ func (f *Login) Rules() validation.Rules {
 	)
 }
 
+func demoAccountProp(r *web.Request) any {
+	if config.From(r).App.Env != config.Local {
+		return nil
+	}
+
+	demo := map[string]any{
+		"email": "demo@naquadra.test",
+	}
+	if pw := services.From(r).DemoSeed.Password; pw != "" {
+		demo["password"] = pw
+	}
+	return demo
+}
+
 func Create(r *web.Request) *web.Response {
 	status, _ := r.Session().Value[string]("status")
 
@@ -40,6 +55,7 @@ func Create(r *web.Request) *web.Response {
 		"status":           status,
 		"canResetPassword": false,
 		"canRegister":      services.From(r).RegistrationEnabled,
+		"demoAccount":      demoAccountProp(r),
 	})
 }
 
@@ -109,6 +125,7 @@ func tooManyLoginAttempts(r *web.Request, tooMany *rate.TooManyAttemptsError) *w
 			"status":           status,
 			"canResetPassword": false,
 			"canRegister":      services.From(r).RegistrationEnabled,
+			"demoAccount":      demoAccountProp(r),
 			"errors":           errorsProp,
 		})
 	}

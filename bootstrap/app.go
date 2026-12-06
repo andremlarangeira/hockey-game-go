@@ -1,7 +1,9 @@
 package bootstrap
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -12,6 +14,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -28,12 +31,35 @@ import (
 	"app/support"
 )
 
+type publicDiskRootGuard struct{}
+
+func (publicDiskRootGuard) Register(app *laravel.Registrar) error {
+	if app.Config().App.Env == config.Production &&
+		strings.TrimSpace(app.Env().String("PUBLIC_DISK_ROOT", "")) != "" {
+		return errors.New("bootstrap: PUBLIC_DISK_ROOT is not allowed when APP_ENV=production")
+	}
+	return nil
+}
+
 func Options() laravel.Options {
 	var registrationEnabled bool
 
 	return laravel.Options{
-		Configure: func(_ *config.Config, env *config.Env) {
+		Packages: []laravel.Package{publicDiskRootGuard{}},
+		Configure: func(cfg *config.Config, env *config.Env) {
 			registrationEnabled = env.Bool("REGISTRATION_ENABLED", false)
+			if cfg.App.Env != config.Production {
+				if root := strings.TrimSpace(env.String("PUBLIC_DISK_ROOT", "")); root != "" {
+					if cfg.Filesystems.Disks == nil {
+						cfg.Filesystems.Disks = map[string]config.Disk{}
+					}
+					cfg.Filesystems.Disks["public"] = config.LocalDisk{
+						Root:   root,
+						Mount:  "/storage",
+						Public: true,
+					}
+				}
+			}
 		},
 		Routes: laravel.Routes{
 			Web: func(route *routing.Router, cfg *config.Config) {
@@ -54,6 +80,7 @@ func Options() laravel.Options {
 			m.Web.Append(web.MiddlewareFunc(attachRootViewData))
 		},
 		Errors: web.Errors{
+			Render:  renderError,
 			Respond: finishError,
 		},
 		Views: resources.Views,
@@ -88,6 +115,42 @@ func attachRootViewData(r *web.Request, next web.Next) *web.Response {
 	inertia.ViewData(r, "teamSecondary", theme.SecondaryCSS)
 
 	return next(r)
+}
+
+func renderError(r *web.Request, err error) *web.Response {
+	if web.StatusOf(err) != http.StatusRequestEntityTooLarge {
+		return nil
+	}
+
+	var field, label string
+	switch {
+	case r.RouteIs("players.store", "players.update"):
+		field, label = "photo", "foto"
+	case r.RouteIs("team.update"):
+		field, label = "logo", "escudo"
+	default:
+		return nil
+	}
+
+	msg := rules.FileTooLargeMessage(label, 4)
+	if r.ExpectsJSON() {
+		res := web.JSON(map[string]any{
+			"message": msg,
+			"errors": map[string][]string{
+				field: {msg},
+			},
+		})
+		res.Status = http.StatusUnprocessableEntity
+		return res
+	}
+	if r.HasSession() {
+		r.Session().FlashErrors(r.Header.Get("X-Inertia-Error-Bag"), validation.Errors{
+			{Field: field, Messages: []string{msg}},
+		})
+		return web.Back()
+	}
+
+	return nil
 }
 
 func finishError(r *web.Request, res *web.Response, _ error) *web.Response {

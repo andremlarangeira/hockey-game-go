@@ -6,6 +6,8 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/storage"
+
+	"app/services"
 )
 
 type User struct {
@@ -38,7 +40,7 @@ func (u *User) LogoURL(ctx context.Context) *string {
 		return nil
 	}
 
-	url, err := storage.Use("public").URL(ctx, *u.LogoPath)
+	url, err := storage.Use(services.MediaDiskName(ctx)).URL(ctx, *u.LogoPath)
 	if err != nil {
 		return nil
 	}

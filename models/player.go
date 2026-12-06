@@ -8,6 +8,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/numeric"
 	"go.laravel.com/storage"
+
+	"app/services"
 )
 
 type Player struct {
@@ -75,12 +77,63 @@ func (p *Player) PhotoURL(ctx context.Context) *string {
 		return nil
 	}
 
-	url, err := storage.Use("public").URL(ctx, *p.PhotoPath)
+	url, err := storage.Use(services.MediaDiskName(ctx)).URL(ctx, *p.PhotoPath)
 	if err != nil {
 		return nil
 	}
 
 	return &url
+}
+
+// PlayerQuickStats mirrors PHP Player::$appends['stats'] on roster listings.
+type PlayerQuickStats struct {
+	Goals   int `json:"goals"`
+	Assists int `json:"assists"`
+	Games   int `json:"games"`
+}
+
+// PlayerView serializes Player with photo_url, numeric level, and quick stats,
+// matching the JSON/Inertia contract expected by the Vue pages.
+type PlayerView struct {
+	ID                int64            `json:"id"`
+	UserID            int64            `json:"user_id"`
+	Name              string           `json:"name"`
+	JerseyNumber      int              `json:"jersey_number"`
+	PhotoPath         *string          `json:"photo_path"`
+	PhotoURL          *string          `json:"photo_url"`
+	Level             float64          `json:"level"`
+	Present           bool             `json:"present"`
+	PresenceChangedAt *time.Time       `json:"presence_changed_at"`
+	ArchivedAt        *time.Time       `json:"archived_at"`
+	CreatedAt         time.Time        `json:"created_at"`
+	UpdatedAt         time.Time        `json:"updated_at"`
+	Stats             PlayerQuickStats `json:"stats"`
+}
+
+func PresentPlayer(ctx context.Context, p Player) PlayerView {
+	return PlayerView{
+		ID:                p.ID,
+		UserID:            p.UserID,
+		Name:              p.Name,
+		JerseyNumber:      p.JerseyNumber,
+		PhotoPath:         p.PhotoPath,
+		PhotoURL:          p.PhotoURL(ctx),
+		Level:             p.Level.Float64(),
+		Present:           p.Present,
+		PresenceChangedAt: p.PresenceChangedAt,
+		ArchivedAt:        p.ArchivedAt,
+		CreatedAt:         p.CreatedAt,
+		UpdatedAt:         p.UpdatedAt,
+		Stats:             PlayerQuickStats{},
+	}
+}
+
+func PresentPlayers(ctx context.Context, players []Player) []PlayerView {
+	views := make([]PlayerView, len(players))
+	for i, p := range players {
+		views[i] = PresentPlayer(ctx, p)
+	}
+	return views
 }
 
 type DrawPlayer struct {

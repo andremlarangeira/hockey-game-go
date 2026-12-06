@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -472,6 +473,113 @@ func TestTenancyRejectsForeignKeyToSoftDeletedRecord(t *testing.T) {
 	}
 }
 
+func TestTenancyUpdateWhereAndUpdateCurrentUser(t *testing.T) {
+	client := newTenantIsolationClient(t)
+	userA := client.Create(factories.User)
+	userB := client.Create(factories.User)
+	ctxA := client.ActingAs(&userA).Context()
+	ctxB := client.ActingAs(&userB).Context()
+
+	a1 := tenantItem{Title: "A1"}
+	a2 := tenantItem{Title: "A2"}
+	b1 := tenantItem{Title: "B1"}
+	if err := tenancy.Create(ctxA, &a1); err != nil {
+		t.Fatalf("create a1: %v", err)
+	}
+	if err := tenancy.Create(ctxA, &a2); err != nil {
+		t.Fatalf("create a2: %v", err)
+	}
+	if err := tenancy.Create(ctxB, &b1); err != nil {
+		t.Fatalf("create b1: %v", err)
+	}
+
+	// UpdateWhere with OrWhereEq must still stay scoped to userA.
+	affected, err := tenancy.UpdateWhere[tenantItem](ctxA, func(q *model.Builder[tenantItem]) *model.Builder[tenantItem] {
+		return q.WhereEq("title", "A1").OrWhereEq("title", "B1")
+	}, db.Values{"title": "Atualizado A"})
+	if err != nil {
+		t.Fatalf("UpdateWhere: %v", err)
+	}
+	if affected != 1 {
+		t.Fatalf("UpdateWhere affected=%d, want 1", affected)
+	}
+
+	reloadedB, _ := tenancy.FindByID[tenantItem](ctxB, b1.ID)
+	if reloadedB.Title != "B1" {
+		t.Fatalf("UpdateWhere leaked into tenant B: %+v", reloadedB)
+	}
+
+	// UpdateWhere rejects forbidden columns.
+	if _, err := tenancy.UpdateWhere[tenantItem](ctxA, nil, db.Values{"id": 999}); !errors.Is(err, tenancy.ErrColumnNotAllowed) {
+		t.Fatalf("UpdateWhere id: err=%v, want ErrColumnNotAllowed", err)
+	}
+
+	// UpdateCurrentUser updates allowed profile fields and rejects password/id.
+	if err := tenancy.UpdateCurrentUser(ctxA, db.Values{"name": "Novo Time A"}); err != nil {
+		t.Fatalf("UpdateCurrentUser valid: %v", err)
+	}
+	freshA, err := model.Find[models.User](ctxA, userA.ID)
+	if err != nil {
+		t.Fatalf("reload userA: %v", err)
+	}
+	if freshA.Name != "Novo Time A" {
+		t.Fatalf("updated name=%q, want %q", freshA.Name, "Novo Time A")
+	}
+	if err := tenancy.UpdateCurrentUser(ctxA, db.Values{"password": "hacked"}); !errors.Is(err, tenancy.ErrColumnNotAllowed) {
+		t.Fatalf("UpdateCurrentUser password: err=%v, want ErrColumnNotAllowed", err)
+	}
+	if err := tenancy.UpdateCurrentUser(ctxA, db.Values{"id": userB.ID}); !errors.Is(err, tenancy.ErrColumnNotAllowed) {
+		t.Fatalf("UpdateCurrentUser id: err=%v, want ErrColumnNotAllowed", err)
+	}
+}
+
+func TestTenancyReaderExposesNoWriteOrFilterMethods(t *testing.T) {
+	readerType := reflect.TypeFor[*tenancy.Reader[models.Player]]()
+	builderType := reflect.TypeFor[*model.Builder[models.Player]]()
+	queryType := reflect.TypeFor[*db.Query]()
+
+	forbiddenNames := map[string]bool{
+		"Update": true, "Delete": true, "ForceDelete": true,
+		"Upsert": true, "UpsertSet": true, "Increment": true, "Decrement": true,
+		"Insert": true, "InsertOrIgnore": true, "InsertGetID": true, "InsertUsing": true,
+		"InsertReturning": true, "UpdateOrInsert": true, "UpdateReturning": true,
+		"DeleteReturning": true, "Truncate": true, "Create": true, "Save": true,
+		"Destroy": true, "ToSQL": true, "Builder": true, "Query": true,
+		"FromRoute": true, "FromRouteBy": true, "Find": true, "FindMany": true, "Sole": true,
+	}
+
+	present := make(map[string]bool, readerType.NumMethod())
+	for i := range readerType.NumMethod() {
+		m := readerType.Method(i)
+		present[m.Name] = true
+
+		if forbiddenNames[m.Name] {
+			t.Fatalf("tenancy.Reader must not expose write/unsafe method %s", m.Name)
+		}
+		for _, prefix := range []string{"Where", "OrWhere", "OrHas", "OrDoesntHave", "OrHaving", "Raw", "Join", "Lock"} {
+			if strings.HasPrefix(m.Name, prefix) {
+				t.Fatalf("tenancy.Reader must not expose post-scope filter/raw method %s", m.Name)
+			}
+		}
+		if strings.Contains(m.Name, "Raw") {
+			t.Fatalf("tenancy.Reader must not expose raw method %s", m.Name)
+		}
+
+		for outIdx := range m.Type.NumOut() {
+			ret := m.Type.Out(outIdx)
+			if ret == builderType || ret == queryType {
+				t.Fatalf("tenancy.Reader.%s returns raw %v, leaking unscoped builder", m.Name, ret)
+			}
+		}
+	}
+
+	for _, wantRead := range []string{"Select", "OrderBy", "OrderByDesc", "Limit", "Offset", "With", "WithCount", "Get", "First", "Count", "Exists", "Paginate"} {
+		if !present[wantRead] {
+			t.Fatalf("expected tenancy.Reader to expose safe read method %s", wantRead)
+		}
+	}
+}
+
 func TestHandlersDoNotBypassTenancy(t *testing.T) {
 	// Verify AST detector itself catches model.* and db.* violations.
 	badSrc := `package bad
@@ -533,6 +641,42 @@ func RawLeak(ctx context.Context) {
 		}
 	}
 
+	// Verify B2 builder/reader mutation methods are caught while disk.Delete stays allowed.
+	builderLeakSrc := `package bad
+import (
+	"go.laravel.com/storage"
+	"go.laravel.com/web"
+	"app/models"
+	"app/tenancy"
+)
+func LeakViaBuilder(r *web.Request) {
+	_, _ = tenancy.Query[models.Player](r, nil).Update(r, nil)
+	q := tenancy.Query[models.Player](r, nil)
+	_, _ = q.Delete(r)
+	_, _ = tenancy.Query[models.Player](r, func(b *tenancy.Builder[models.Player]) *tenancy.Builder[models.Player] {
+		_, _ = b.Update(r, nil)
+		return b
+	}).Get(r)
+	disk := storage.Use("public")
+	_ = disk.Delete(r, "jogadores/1/ok.png")
+}
+`
+	bFset := token.NewFileSet()
+	bAST, err := parser.ParseFile(bFset, "builder_leak.go", builderLeakSrc, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("parse builder leak self-check snippet: %v", err)
+	}
+	bViolations := checkHandlersTenancyAST(bFset, bAST, builderLeakSrc)
+	if len(bViolations) != 3 {
+		t.Fatalf("expected 3 builder-method self-check violations (and 0 for disk.Delete), got %d: %v", len(bViolations), bViolations)
+	}
+	bJoined := strings.Join(bViolations, "\n")
+	for _, want := range []string{".Update(", ".Delete("} {
+		if !strings.Contains(bJoined, want) {
+			t.Fatalf("expected builder self-check violations to contain %q, got:\n%s", want, bJoined)
+		}
+	}
+
 	root := findRepoRoot(t)
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -580,9 +724,30 @@ func RawLeak(ctx context.Context) {
 	}
 }
 
+var forbiddenBuilderMethods = map[string]bool{
+	"Update":          true,
+	"Delete":          true,
+	"ForceDelete":     true,
+	"Upsert":          true,
+	"UpsertSet":       true,
+	"Increment":       true,
+	"Decrement":       true,
+	"Insert":          true,
+	"InsertOrIgnore":  true,
+	"InsertGetID":     true,
+	"InsertUsing":     true,
+	"InsertReturning": true,
+	"UpdateOrInsert":  true,
+	"UpdateReturning": true,
+	"DeleteReturning": true,
+	"Create":          true,
+}
+
 func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []string {
 	modelAliases := map[string]bool{}
 	dbAliases := map[string]bool{}
+	tenancyAliases := map[string]bool{}
+	storageAliases := map[string]bool{}
 	for _, imp := range file.Imports {
 		importPath := strings.Trim(imp.Path.Value, `"`)
 		switch importPath {
@@ -602,11 +767,29 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 			if name != "_" && name != "." {
 				dbAliases[name] = true
 			}
+		case "app/tenancy":
+			name := "tenancy"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if name != "_" && name != "." {
+				tenancyAliases[name] = true
+			}
+		case "go.laravel.com/storage":
+			name := "storage"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if name != "_" && name != "." {
+				storageAliases[name] = true
+			}
 		}
 	}
-	if len(modelAliases) == 0 && len(dbAliases) == 0 {
+	if len(modelAliases) == 0 && len(dbAliases) == 0 && len(tenancyAliases) == 0 {
 		return nil
 	}
+
+	queryVars, diskVars := collectTrackedVars(file, modelAliases, dbAliases, tenancyAliases, storageAliases)
 
 	lines := strings.Split(src, "\n")
 	var violations []string
@@ -619,40 +802,182 @@ func checkHandlersTenancyAST(fset *token.FileSet, file *ast.File, src string) []
 		if sel == nil {
 			return true
 		}
-		pkgIdent, ok := sel.X.(*ast.Ident)
-		if !ok {
-			return true
-		}
-
-		forbidden := false
-		switch {
-		case modelAliases[pkgIdent.Name]:
-			switch sel.Sel.Name {
-			case "FromRoute", "FromRouteBy", "Query",
-				"Find", "FindMany", "Exists",
-				"Update", "Delete", "Destroy",
-				"Save", "Upsert", "Increment", "Related":
-				forbidden = true
-			}
-		case dbAliases[pkgIdent.Name]:
-			switch sel.Sel.Name {
-			case "Table", "Raw", "Exec", "Rows", "SelectInto", "SelectOneInto":
-				forbidden = true
-			}
-		}
-		if !forbidden {
-			return true
-		}
 
 		line := fset.Position(call.Pos()).Line
-		if line > 0 && line <= len(lines) && strings.Contains(lines[line-1], "tenancy:public") {
+		ignored := line > 0 && line <= len(lines) && strings.Contains(lines[line-1], "tenancy:public")
+
+		if pkgIdent, ok := sel.X.(*ast.Ident); ok {
+			if tenancyAliases[pkgIdent.Name] {
+				return true
+			}
+			if storageAliases[pkgIdent.Name] {
+				return true
+			}
+			if modelAliases[pkgIdent.Name] {
+				switch sel.Sel.Name {
+				case "FromRoute", "FromRouteBy", "Query",
+					"Find", "FindMany", "Exists",
+					"Update", "Delete", "Destroy",
+					"Save", "Upsert", "Increment", "Related":
+					if !ignored {
+						violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead (or mark // tenancy:public if intentionally public)", line, pkgIdent.Name, sel.Sel.Name))
+					}
+				}
+				return true
+			}
+			if dbAliases[pkgIdent.Name] {
+				switch sel.Sel.Name {
+				case "Table", "Raw", "Exec", "Rows", "SelectInto", "SelectOneInto":
+					if !ignored {
+						violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead (or mark // tenancy:public if intentionally public)", line, pkgIdent.Name, sel.Sel.Name))
+					}
+				}
+				return true
+			}
+		}
+
+		if !forbiddenBuilderMethods[sel.Sel.Name] {
 			return true
 		}
-		violations = append(violations, fmt.Sprintf("line %d calls %s.%s directly; use app/tenancy instead (or mark // tenancy:public if intentionally public)", line, pkgIdent.Name, sel.Sel.Name))
+		if isDiskReceiver(sel.X, diskVars, storageAliases) {
+			return true
+		}
+
+		if isQueryBuilderReceiver(sel.X, queryVars, modelAliases, dbAliases, tenancyAliases) || !isCommonMutationName(sel.Sel.Name) {
+			if !ignored {
+				violations = append(violations, fmt.Sprintf("line %d invokes forbidden builder/query method .%s(...); use app/tenancy write helpers instead", line, sel.Sel.Name))
+			}
+		}
 		return true
 	})
 
 	return violations
+}
+
+func isCommonMutationName(name string) bool {
+	return name == "Update" || name == "Delete" || name == "Create"
+}
+
+func collectTrackedVars(
+	file *ast.File,
+	modelAliases, dbAliases, tenancyAliases, storageAliases map[string]bool,
+) (map[string]bool, map[string]bool) {
+	queryVars := map[string]bool{}
+	diskVars := map[string]bool{}
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.Field:
+			if typeMentionsBuilderOrQuery(node.Type, modelAliases, dbAliases, tenancyAliases) {
+				for _, name := range node.Names {
+					queryVars[name.Name] = true
+				}
+			}
+		case *ast.ValueSpec:
+			if typeMentionsBuilderOrQuery(node.Type, modelAliases, dbAliases, tenancyAliases) {
+				for _, name := range node.Names {
+					queryVars[name.Name] = true
+				}
+			}
+			for i, name := range node.Names {
+				if i < len(node.Values) {
+					rhs := node.Values[i]
+					if isQueryBuilderReceiver(rhs, queryVars, modelAliases, dbAliases, tenancyAliases) {
+						queryVars[name.Name] = true
+					}
+					if isDiskReceiver(rhs, diskVars, storageAliases) {
+						diskVars[name.Name] = true
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			for i, lhs := range node.Lhs {
+				ident, ok := lhs.(*ast.Ident)
+				if !ok || i >= len(node.Rhs) {
+					continue
+				}
+				rhs := node.Rhs[i]
+				if isQueryBuilderReceiver(rhs, queryVars, modelAliases, dbAliases, tenancyAliases) {
+					queryVars[ident.Name] = true
+				}
+				if isDiskReceiver(rhs, diskVars, storageAliases) {
+					diskVars[ident.Name] = true
+				}
+			}
+		}
+		return true
+	})
+
+	return queryVars, diskVars
+}
+
+func typeMentionsBuilderOrQuery(expr ast.Expr, modelAliases, dbAliases, tenancyAliases map[string]bool) bool {
+	if expr == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pkgIdent, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if (tenancyAliases[pkgIdent.Name] && (sel.Sel.Name == "Builder" || sel.Sel.Name == "Reader")) ||
+			(modelAliases[pkgIdent.Name] && sel.Sel.Name == "Builder") ||
+			(dbAliases[pkgIdent.Name] && sel.Sel.Name == "Query") {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func isDiskReceiver(expr ast.Expr, diskVars, storageAliases map[string]bool) bool {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return diskVars[e.Name]
+	case *ast.CallExpr:
+		sel := unwrapSelector(e.Fun)
+		if sel == nil {
+			return false
+		}
+		if pkgIdent, ok := sel.X.(*ast.Ident); ok && storageAliases[pkgIdent.Name] && (sel.Sel.Name == "Use" || sel.Sel.Name == "From") {
+			return true
+		}
+		return isDiskReceiver(sel.X, diskVars, storageAliases)
+	}
+	return false
+}
+
+func isQueryBuilderReceiver(expr ast.Expr, queryVars, modelAliases, dbAliases, tenancyAliases map[string]bool) bool {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return queryVars[e.Name]
+	case *ast.ParenExpr:
+		return isQueryBuilderReceiver(e.X, queryVars, modelAliases, dbAliases, tenancyAliases)
+	case *ast.CallExpr:
+		sel := unwrapSelector(e.Fun)
+		if sel == nil {
+			return false
+		}
+		if pkgIdent, ok := sel.X.(*ast.Ident); ok {
+			if tenancyAliases[pkgIdent.Name] && (sel.Sel.Name == "Query" || sel.Sel.Name == "QueryWithTrashed") {
+				return true
+			}
+			if modelAliases[pkgIdent.Name] && sel.Sel.Name == "Query" {
+				return true
+			}
+			if dbAliases[pkgIdent.Name] && sel.Sel.Name == "Table" {
+				return true
+			}
+		}
+		return isQueryBuilderReceiver(sel.X, queryVars, modelAliases, dbAliases, tenancyAliases)
+	}
+	return false
 }
 
 func unwrapSelector(expr ast.Expr) *ast.SelectorExpr {

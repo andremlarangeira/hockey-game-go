@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"go.laravel.com/storage"
+
+	"app/services"
 )
 
 type ChampionshipTeam struct {
@@ -56,7 +58,7 @@ func (t *ChampionshipTeam) LogoURL(ctx context.Context) *string {
 		return nil
 	}
 
-	url, err := storage.Use("public").URL(ctx, *t.LogoPath)
+	url, err := storage.Use(services.MediaDiskName(ctx)).URL(ctx, *t.LogoPath)
 	if err != nil {
 		return nil
 	}

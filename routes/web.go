@@ -13,7 +13,14 @@ import (
 	"app/handlers/security"
 	"app/handlers/sessions"
 	"app/handlers/sessionstate"
+	"app/handlers/stats"
+	"app/handlers/team"
 )
+
+var uploadRouteLimits = web.Limits{
+	Body:    6 << 20,
+	Uploads: 6 << 20,
+}
 
 func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 	route.Get("/", func(r *web.Request) *web.Response {
@@ -40,10 +47,35 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 			return web.RedirectRoute("players.index")
 		}).Name("dashboard")
 
-		// Placeholder da Fase 3 (ver handlers/players).
 		route.Get("/jogadores", players.Index).Name("players.index")
+		route.Post("/jogadores", players.Store).Limits(uploadRouteLimits).Name("players.store")
+		route.Post("/jogadores/presenca/sincronizar", players.SyncPresence).Name("players.presence.sync")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/jogadores/{player}", players.Update).
+			Where("player", routing.Number).Limits(uploadRouteLimits).Name("players.update")
+		route.Delete("/jogadores/{player}", players.Destroy).
+			Where("player", routing.Number).Name("players.destroy")
+		route.Match([]string{http.MethodPatch, http.MethodPost}, "/jogadores/{player}/arquivar", players.Destroy).
+			Where("player", routing.Number).Name("players.archive")
+		route.Match([]string{http.MethodPatch, http.MethodPost}, "/jogadores/{player}/restaurar", players.Restore).
+			Where("player", routing.Number).Name("players.restore")
+		route.Patch("/jogadores/{player}/presenca", players.Presence).
+			Where("player", routing.Number).Name("players.presence")
+		route.Post("/presenca", players.PresenceAll).Name("players.presence-all")
+
+		route.Get("/estatisticas/jogadores/{player}", stats.ShowPlayer).
+			Where("player", routing.Number).Name("stats.players.show")
+
+		route.Get("/time", team.Edit).Name("team.edit")
+		route.Patch("/time", team.Update).Limits(uploadRouteLimits).Name("team.update")
+
 		route.Get("/sessao/estado", sessionstate.Show).Name("session.state")
 
+		route.Get("/settings", func(*web.Request) *web.Response {
+			return web.RedirectRoute("team.edit")
+		}).Name("settings.index")
+		route.Get("/settings/profile", func(*web.Request) *web.Response {
+			return web.RedirectRoute("team.edit")
+		}).Name("profile.edit")
 		route.Get("/settings/security", security.Edit).Name("security.edit")
 		route.Put("/settings/password", security.Update).Name("user-password.update")
 	})

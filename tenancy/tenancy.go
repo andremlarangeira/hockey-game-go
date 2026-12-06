@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/pagination"
 	"go.laravel.com/web"
 
 	"app/models"
@@ -65,6 +66,88 @@ var softDeleteTables = map[string]string{
 	"championship_game_events": "deleted_at",
 }
 
+// Builder aliases model.Builder so handlers can write typed Query/UpdateWhere
+// filter callbacks without importing go.laravel.com/model directly.
+type Builder[T any] = model.Builder[T]
+
+// Reader is a read-only tenant-scoped query wrapper returned by Query and
+// QueryWithTrashed. It intentionally omits all mutation methods (Update, Delete,
+// Upsert, Increment, Decrement) and post-scope filter methods (Where*, OrWhere*,
+// Raw*) so additional filters can only enter via the build callback inside WhereGroup.
+type Reader[T any] struct {
+	b    *model.Builder[T]
+	cols []string
+}
+
+// Select restricts the columns loaded by Get, First, or Paginate.
+func (r *Reader[T]) Select(columns ...string) *Reader[T] {
+	return &Reader[T]{b: r.b, cols: slices.Clone(columns)}
+}
+
+// OrderBy orders matching records ascending by column.
+func (r *Reader[T]) OrderBy(column string) *Reader[T] {
+	return &Reader[T]{b: r.b.OrderBy(column), cols: slices.Clone(r.cols)}
+}
+
+// OrderByDesc orders matching records descending by column.
+func (r *Reader[T]) OrderByDesc(column string) *Reader[T] {
+	return &Reader[T]{b: r.b.OrderByDesc(column), cols: slices.Clone(r.cols)}
+}
+
+// Limit caps the maximum number of returned records.
+func (r *Reader[T]) Limit(n int) *Reader[T] {
+	return &Reader[T]{b: r.b.Limit(n), cols: slices.Clone(r.cols)}
+}
+
+// Offset skips the first n matching records.
+func (r *Reader[T]) Offset(n int) *Reader[T] {
+	return &Reader[T]{b: r.b.Offset(n), cols: slices.Clone(r.cols)}
+}
+
+// With eager-loads the named relationships.
+func (r *Reader[T]) With(relations ...string) *Reader[T] {
+	return &Reader[T]{b: r.b.With(relations...), cols: slices.Clone(r.cols)}
+}
+
+// WithCount attaches relationship counts without loading related rows.
+func (r *Reader[T]) WithCount(relations ...string) *Reader[T] {
+	return &Reader[T]{b: r.b.WithCount(relations...), cols: slices.Clone(r.cols)}
+}
+
+// Get executes the read-only query and returns all matching records.
+func (r *Reader[T]) Get(ctx context.Context) ([]T, error) {
+	if len(r.cols) > 0 {
+		return r.b.Select(r.cols...).Get[T](ctx)
+	}
+	return r.b.Get(ctx)
+}
+
+// First executes the read-only query and returns the first matching record.
+func (r *Reader[T]) First(ctx context.Context) (T, error) {
+	if len(r.cols) > 0 {
+		return r.b.Select(r.cols...).First[T](ctx)
+	}
+	return r.b.First(ctx)
+}
+
+// Count returns the number of matching tenant records.
+func (r *Reader[T]) Count(ctx context.Context) (int, error) {
+	return r.b.Count(ctx)
+}
+
+// Exists reports whether at least one matching tenant record exists.
+func (r *Reader[T]) Exists(ctx context.Context) (bool, error) {
+	return r.b.Exists(ctx)
+}
+
+// Paginate executes a paginated read-only query returning at most page.Size rows.
+func (r *Reader[T]) Paginate(ctx context.Context, page pagination.Page) (*pagination.Paginator[T], error) {
+	if len(r.cols) > 0 {
+		return r.b.Select(r.cols...).Paginate[T](ctx, page)
+	}
+	return r.b.Paginate(ctx, page)
+}
+
 // Owned restricts a model query to records belonging to userID.
 func Owned[T any](userID int64) func(*model.Builder[T]) *model.Builder[T] {
 	return func(q *model.Builder[T]) *model.Builder[T] {
@@ -113,19 +196,23 @@ func tenantRefsFor[T any]() map[string]string {
 	return nil
 }
 
-// Query returns a model query scoped to the authenticated user in ctx and, when T
-// implements SoftDeletes, automatically excludes soft-deleted rows.
+// Query returns a read-only model query scoped to the authenticated user in ctx
+// and, when T implements SoftDeletes, automatically excludes soft-deleted rows.
 // Caller-supplied conditions in build are wrapped in WhereGroup before applying
 // user_id and soft-delete filters with AND at the outer level, so Or* predicates
 // cannot leak other tenants or deleted rows.
-func Query[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
-	return applySoftDeleteScope[T](QueryWithTrashed[T](ctx, build))
+func Query[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *Reader[T] {
+	return &Reader[T]{b: applySoftDeleteScope[T](queryBuilderWithTrashed[T](ctx, build))}
 }
 
-// QueryWithTrashed returns a model query scoped to the authenticated user in ctx
-// including soft-deleted rows. Caller-supplied conditions in build are wrapped in
-// WhereGroup before applying user_id with AND.
-func QueryWithTrashed[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
+// QueryWithTrashed returns a read-only model query scoped to the authenticated user
+// in ctx including soft-deleted rows. Caller-supplied conditions in build are wrapped
+// in WhereGroup before applying user_id with AND.
+func QueryWithTrashed[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *Reader[T] {
+	return &Reader[T]{b: queryBuilderWithTrashed[T](ctx, build)}
+}
+
+func queryBuilderWithTrashed[T any](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
 	var userID int64
 	if user := currentUser(ctx); user != nil {
 		userID = user.ID
@@ -207,11 +294,56 @@ func Create[T any, PT interface {
 // soft-delete columns, and unlisted columns return ErrColumnNotAllowed.
 // For SoftDeletes models, soft-deleted rows are ignored (0 rows affected).
 func Update[T Updatable](ctx context.Context, id int64, values db.Values) (int64, error) {
+	return UpdateWhere[T](ctx, func(q *model.Builder[T]) *model.Builder[T] {
+		return q.WhereEq("id", id)
+	}, values)
+}
+
+// UpdateWhere updates records matching build within the authenticated user's scope,
+// wrapping build in WhereGroup before applying user_id and soft-delete filters at
+// the outer level, enforcing UpdatableColumns and TenantRefs.
+func UpdateWhere[T Updatable](ctx context.Context, build func(*model.Builder[T]) *model.Builder[T], values db.Values) (int64, error) {
 	user := currentUser(ctx)
 	if user == nil {
 		return 0, auth.ErrUnauthenticated
 	}
 
+	safe, err := filterUpdatableValues[T](values)
+	if err != nil {
+		return 0, err
+	}
+	if len(safe) == 0 {
+		return 0, nil
+	}
+
+	runUpdate := func(runCtx context.Context) (int64, error) {
+		q := model.Query[T]()
+		if build != nil {
+			q = q.WhereGroup(func(sub *model.Builder[T]) *model.Builder[T] {
+				if built := build(sub); built != nil {
+					return built
+				}
+				return sub
+			})
+		}
+		q = applySoftDeleteScope[T](q.WhereEq("user_id", user.ID))
+		return q.Update(runCtx, safe)
+	}
+
+	refs := tenantRefsFor[T]()
+	if !hasMatchingRefKey(safe, refs) {
+		return runUpdate(ctx)
+	}
+
+	return db.TransactionValue(ctx, func(txCtx context.Context) (int64, error) {
+		if err := verifyValuesTenantRefs(txCtx, user.ID, safe, refs); err != nil {
+			return 0, err
+		}
+		return runUpdate(txCtx)
+	})
+}
+
+func filterUpdatableValues[T Updatable](values db.Values) (db.Values, error) {
 	sdCol, hasSD := softDeleteColumn[T]()
 
 	var zero T
@@ -234,31 +366,37 @@ func Update[T Updatable](ctx context.Context, id int64, values db.Values) (int64
 			continue
 		}
 		if _, ok := allowed[col]; !ok {
-			return 0, fmt.Errorf("%w: %s", ErrColumnNotAllowed, col)
+			return nil, fmt.Errorf("%w: %s", ErrColumnNotAllowed, col)
 		}
 		safe[col] = val
 	}
 
-	if len(safe) == 0 {
-		return 0, nil
+	return safe, nil
+}
+
+// UpdateCurrentUser updates only the allowed team-profile columns of the
+// authenticated user in ctx, rejecting sensitive columns with ErrColumnNotAllowed.
+func UpdateCurrentUser(ctx context.Context, values db.Values) error {
+	user := currentUser(ctx)
+	if user == nil {
+		return auth.ErrUnauthenticated
 	}
 
-	runUpdate := func(runCtx context.Context) (int64, error) {
-		q := applySoftDeleteScope[T](model.Query[T]().Scope(Owned[T](user.ID)).WhereEq("id", id))
-		return q.Update(runCtx, safe)
-	}
-
-	refs := tenantRefsFor[T]()
-	if !hasMatchingRefKey(safe, refs) {
-		return runUpdate(ctx)
-	}
-
-	return db.TransactionValue(ctx, func(txCtx context.Context) (int64, error) {
-		if err := verifyValuesTenantRefs(txCtx, user.ID, safe, refs); err != nil {
-			return 0, err
+	safe := make(db.Values, len(values))
+	for col, val := range values {
+		switch col {
+		case "name", "email", "primary_color", "secondary_color", "logo_path":
+			safe[col] = val
+		default:
+			return fmt.Errorf("%w: %s", ErrColumnNotAllowed, col)
 		}
-		return runUpdate(txCtx)
-	})
+	}
+	if len(safe) == 0 {
+		return nil
+	}
+
+	_, err := model.Query[models.User]().WhereEq("id", user.ID).Update(ctx, safe)
+	return err
 }
 
 // Delete deletes a record by id within the authenticated user's scope.

@@ -254,14 +254,11 @@ function clearPhoto() {
 function save() {
     if (requiresConnection('salvar jogadores')) return;
     if (editing.value) {
-        form.transform((data) => ({ ...data, _method: 'patch' })).post(
-            `/jogadores/${editing.value.id}`,
-            {
-                forceFormData: true,
-                preserveScroll: true,
-                onSuccess: () => closeForm(),
-            },
-        );
+        form.patch(`/jogadores/${editing.value.id}`, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => closeForm(),
+        });
     } else {
         form.post('/jogadores', {
             forceFormData: true,

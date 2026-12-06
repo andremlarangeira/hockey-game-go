@@ -2,6 +2,13 @@ import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 const base = process.env.APP_URL || 'http://127.0.0.1:8000';
+const demoEmail = process.env.HOCKEY_DEMO_EMAIL || 'demo@naquadra.test';
+const demoPassword = process.env.HOCKEY_DEMO_PASSWORD;
+if (!demoPassword) {
+    throw new Error(
+        'Defina HOCKEY_DEMO_PASSWORD com a senha da conta demo antes de rodar o teste E2E.',
+    );
+}
 const shots = process.env.SCREENSHOT_DIR || '../hockey-times-shots';
 mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({
@@ -42,8 +49,8 @@ try {
     });
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`${base}/login`);
-    await page.locator('#email').fill('demo@naquadra.test');
-    await page.locator('#password').fill('hockey123');
+    await page.locator('#email').fill(demoEmail);
+    await page.locator('#password').fill(demoPassword);
     await page.locator('[data-test="entrar"]').click();
     await page.waitForURL('**/jogadores');
     assert.equal(await page.locator('[data-player-id]').count(), 16);

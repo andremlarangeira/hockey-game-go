@@ -78,10 +78,7 @@ function applyPreset(primary: string, secondary: string) {
 
 onBeforeUnmount(() => revokePreview());
 
-const submit = () =>
-    form
-        .transform((data) => ({ ...data, _method: 'patch' }))
-        .post('/time', { forceFormData: true });
+const submit = () => form.patch('/time', { forceFormData: true });
 </script>
 
 <template>
