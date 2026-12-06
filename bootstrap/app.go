@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"net/http"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -8,6 +10,8 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -19,23 +23,38 @@ import (
 	"app/models"
 	"app/resources"
 	"app/routes"
+	"app/rules"
 	"app/services"
+	"app/support"
 )
 
 func Options() laravel.Options {
+	var registrationEnabled bool
+
 	return laravel.Options{
+		Configure: func(_ *config.Config, env *config.Env) {
+			registrationEnabled = env.Bool("REGISTRATION_ENABLED", false)
+		},
 		Routes: laravel.Routes{
-			Web:      routes.Web,
+			Web: func(route *routing.Router, cfg *config.Config) {
+				routes.Web(route, cfg, registrationEnabled)
+			},
 			API:      routes.API,
 			Channels: routes.Channels,
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Replace(middleware.EncryptCookies{Except: []string{"appearance"}})
 			m.Web.Append(auth.Session[models.User]{})
 
 			m.Web.Append(inertia.Middleware{
-				Share: share,
+				Share:     share,
+				ErrorPage: "Error",
 			})
+			m.Web.Append(web.MiddlewareFunc(attachRootViewData))
+		},
+		Errors: web.Errors{
+			Respond: finishError,
 		},
 		Views: resources.Views,
 
@@ -53,15 +72,65 @@ func Options() laravel.Options {
 	}
 }
 
+func attachRootViewData(r *web.Request, next web.Next) *web.Response {
+	appearance := "system"
+	if c, err := r.Cookie("appearance"); err == nil {
+		switch c.Value {
+		case "light", "dark", "system":
+			appearance = c.Value
+		}
+	}
+	inertia.ViewData(r, "appearance", appearance)
+
+	theme := support.ResolveTeamTheme(models.CurrentUser(r))
+	inertia.ViewData(r, "teamPrimary", theme.PrimaryCSS)
+	inertia.ViewData(r, "teamPrimaryText", theme.PrimaryTextCSS)
+	inertia.ViewData(r, "teamSecondary", theme.SecondaryCSS)
+
+	return next(r)
+}
+
+func finishError(r *web.Request, res *web.Response, _ error) *web.Response {
+	if res.Status == 419 && r.Header.Get("X-Inertia") != "" {
+		return web.Back().
+			WithStatus(http.StatusSeeOther).
+			With("status", rules.SessionExpiredMessage)
+	}
+
+	return res
+}
+
 func share(r *web.Request) (inertia.Props, error) {
+	user := models.CurrentUser(r)
+	theme := support.ResolveTeamTheme(user)
+
+	var flashSuccess any
+	if msg, ok := r.Session().Value[string]("success"); ok && msg != "" {
+		flashSuccess = msg
+	}
+
+	var team any
+	if user != nil {
+		team = map[string]any{
+			"id":              user.ID,
+			"name":            user.Name,
+			"logo_url":        user.LogoURL(r),
+			"primary_color":   theme.Primary,
+			"secondary_color": theme.Secondary,
+			"primary_text":    theme.PrimaryText,
+		}
+	}
+
 	return inertia.Props{
 		"name":        config.From(r).App.Name,
-		"canRegister": false,
+		"canRegister": services.From(r).RegistrationEnabled,
 		"auth": map[string]any{
-			"user": nil,
+			"user": models.PresentUser(r, user),
 		},
-		"flash":  map[string]any{},
-		"team":   nil,
+		"flash": map[string]any{
+			"success": flashSuccess,
+		},
+		"team":   team,
 		"status": r.Session().Get("status"),
 	}, nil
 }

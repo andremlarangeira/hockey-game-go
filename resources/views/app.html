@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-appearance="{{if and .Data .Data.appearance}}{{.Data.appearance}}{{else}}system{{end}}">
+<html lang="pt-BR"{{if and .Data (eq .Data.appearance "dark")}} class="dark"{{end}}>
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,18 +11,20 @@
         <link rel="apple-touch-icon" href="/icons/icon-192.png">
         <script>
             (function () {
-                const appearance = document.documentElement.dataset.appearance || 'system';
-                if (
-                    appearance === 'dark' ||
-                    (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-                ) {
-                    document.documentElement.classList.add('dark');
+                const appearance = '{{if and .Data .Data.appearance}}{{.Data.appearance}}{{else}}system{{end}}';
+
+                if (appearance === 'system') {
+                    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+                    if (prefersDark) {
+                        document.documentElement.classList.add('dark');
+                    }
                 }
             })();
         </script>
         <link rel="icon" href="/favicon.ico" sizes="any">
         <link rel="icon" href="/favicon.png" type="image/png">
-        <style>:root { --team-primary: #166534; --team-primary-text: #ffffff; --team-secondary: #f59e0b; }</style>
+        <style>:root { --team-primary: {{if and .Data .Data.teamPrimary}}{{.Data.teamPrimary}}{{else}}#166534{{end}}; --team-primary-text: {{if and .Data .Data.teamPrimaryText}}{{.Data.teamPrimaryText}}{{else}}#ffffff{{end}}; --team-secondary: {{if and .Data .Data.teamSecondary}}{{.Data.teamSecondary}}{{else}}#f59e0b{{end}}; }</style>
         {{vite "resources/css/app.css" "resources/js/app.ts" (print "resources/js/pages/" .Component ".vue")}}
         {{.Head}}
     </head>

@@ -15,6 +15,9 @@ func createUsersTable(ctx context.Context) error {
 		table.Timestamp("email_verified_at").Nullable()
 		table.String("password")
 		table.RememberToken()
+		table.String("logo_path").Nullable()
+		table.String("primary_color").Length(7).Default("#166534")
+		table.String("secondary_color").Length(7).Default("#f59e0b")
 		table.Timestamps()
 	})
 	if err != nil {

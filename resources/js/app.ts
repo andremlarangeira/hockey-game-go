@@ -33,6 +33,7 @@ void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
     layout: (name) => {
         if (name.startsWith('auth/')) return AuthLayout;
+        if (name === 'Error') return AuthLayout;
         if (name === 'settings/Team') return AppLayout;
         if (name.startsWith('settings/')) return [AppLayout, SettingsLayout];
         return AppLayout;

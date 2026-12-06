@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/storage"
 )
 
 type User struct {
@@ -14,8 +15,43 @@ type User struct {
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
 	Password        string     `json:"-"`
 	RememberToken   *string    `json:"-"`
+	LogoPath        *string    `json:"logo_path"`
+	PrimaryColor    string     `json:"primary_color" db:",default"`
+	SecondaryColor  string     `json:"secondary_color" db:",default"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// UserView serializes User alongside computed public fields like logo_url.
+type UserView struct {
+	User
+	LogoURL *string `json:"logo_url"`
+}
+
+// LogoURL returns the public URL for the user's logo if present.
+func (u *User) LogoURL(ctx context.Context) *string {
+	if u == nil || u.LogoPath == nil || *u.LogoPath == "" {
+		return nil
+	}
+
+	url, err := storage.Use("public").URL(ctx, *u.LogoPath)
+	if err != nil {
+		return nil
+	}
+
+	return &url
+}
+
+// PresentUser builds the Inertia/JSON presenter for an authenticated user.
+func PresentUser(ctx context.Context, user *User) *UserView {
+	if user == nil {
+		return nil
+	}
+
+	return &UserView{
+		User:    *user,
+		LogoURL: user.LogoURL(ctx),
+	}
 }
 
 func CurrentUser(ctx context.Context) *User {

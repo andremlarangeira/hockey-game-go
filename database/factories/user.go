@@ -12,6 +12,8 @@ var User = factory.New(func(fake *factory.Faker) models.User {
 		Email:           fake.Unique().Email(),
 		EmailVerifiedAt: new(fake.Now()),
 		Password:        fake.Password(),
+		PrimaryColor:    "#166534",
+		SecondaryColor:  "#f59e0b",
 	}
 })
 

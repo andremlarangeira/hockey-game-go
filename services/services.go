@@ -7,10 +7,14 @@ import (
 	"go.laravel.com/config"
 )
 
-type Services struct{}
+type Services struct {
+	RegistrationEnabled bool
+}
 
 func New(env *config.Env, app *laravel.App) Services {
-	return Services{}
+	return Services{
+		RegistrationEnabled: env.Bool("REGISTRATION_ENABLED", false),
+	}
 }
 
 func From(ctx context.Context) *Services {
