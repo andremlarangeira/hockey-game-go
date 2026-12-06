@@ -24,9 +24,20 @@ var uploadRouteLimits = web.Limits{
 	Uploads: 6 << 20,
 }
 
+// Limites de POST /partidas:
+//   - timeline: até 3000 eventos × 5 campos/evento (1 elem + at/type/period/elapsed_seconds) = 15000
+//     (com 1 chave em details chega a 21000 em cenários extremos);
+//   - goals: até 500 gols × 11 campos/gol (1 elem + 10 chaves) = 5500;
+//   - roster: até 2 equipes × 100 jogadores × 6 campos (1 elem + 5 chaves) + 8 = 1208;
+//   - settings + raiz ≈ 29 campos.
+//
+// Total no teto das regras sem details extras: 15000 + 5500 + 1208 + 29 = 21737 → Fields = 22000.
+// Custo medido na revisão da Fase 5: ~0,3 ms/evento na validação (~0,9 s para 3000 eventos; antes
+// 9-10k eventos chegavam a ~200-250 MB de memória). Body mantido em 4 MiB para comportar photo_url
+// até 2048 chars e details sem regressão. Acima de Limits.Fields o framework retorna 413.
 var matchStoreLimits = web.Limits{
 	Body:   4 << 20,
-	Fields: 60000,
+	Fields: 22000,
 }
 
 func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {

@@ -90,12 +90,14 @@ func demo(ctx context.Context) error {
 	}
 
 	password := demoCfg.Password
+	generated := false
 	if password == "" {
 		var err error
 		password, err = randomDemoPassword()
 		if err != nil {
 			return err
 		}
+		generated = true
 	}
 
 	muted := event.Muted(ctx)
@@ -119,7 +121,7 @@ func demo(ctx context.Context) error {
 		return err
 	}
 
-	if created && cfg.App.Env == config.Local {
+	if created && generated && cfg.App.Env == config.Local {
 		fmt.Fprintf(demoOutputFrom(ctx), "Demo user created: email=%s password=%s\n", demoEmail, password)
 	}
 

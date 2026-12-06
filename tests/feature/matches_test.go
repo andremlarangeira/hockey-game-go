@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -1277,4 +1278,64 @@ func TestMatchPendingScreenRendersAuthenticated(t *testing.T) {
 		Get("/partidas/pendentes").
 		AssertOK().
 		AssertInertia("matches/Pending")
+}
+
+func TestMatchStoreTimelineLimitAndFieldsLimit(t *testing.T) {
+	client := tests.New(t)
+	team := client.Create(factories.User)
+	scorer := client.Create(factories.Player.For("user", team))
+
+	buildTimeline := func(n int) []any {
+		evTime := time.Date(2026, 5, 10, 20, 0, 0, 0, time.UTC).Format(time.RFC3339)
+		events := make([]any, n)
+		for i := range n {
+			events[i] = map[string]any{
+				"at":              evTime,
+				"type":            "pause",
+				"period":          1,
+				"elapsed_seconds": i,
+			}
+		}
+		return events
+	}
+
+	// 3000 events accepted (201 Created).
+	okPayload := makeMatchPayload(t, client, team, scorer, nil)
+	okPayload["timeline"] = buildTimeline(3000)
+	client.ActingAs(&team).
+		PostJSON("/partidas", okPayload).
+		AssertCreated()
+
+	// 3001 events rejected by rules.MaxItems(3000) with 422 pt-BR.
+	overTimelinePayload := makeMatchPayload(t, client, team, scorer, nil)
+	overTimelinePayload["timeline"] = buildTimeline(3001)
+	overTimelineRes := client.ActingAs(&team).
+		PostJSON("/partidas", overTimelinePayload).
+		AssertUnprocessable().
+		AssertInvalid("timeline")
+	var errBody struct {
+		Errors map[string][]string `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(overTimelineRes.Body), &errBody); err != nil {
+		t.Fatalf("unmarshal 422 body: %v", err)
+	}
+	if len(errBody.Errors["timeline"]) == 0 || !containsAll(errBody.Errors["timeline"][0], "3000") {
+		t.Fatalf("expected pt-BR MaxItems(3000) message on timeline, got %v", errBody.Errors["timeline"])
+	}
+
+	// Over matchStoreLimits.Fields (22000): 4500 events × 5 fields = 22500+ fields -> 413 Request Entity Too Large.
+	overFieldsPayload := makeMatchPayload(t, client, team, scorer, nil)
+	overFieldsPayload["timeline"] = buildTimeline(4500)
+	client.ActingAs(&team).
+		PostJSON("/partidas", overFieldsPayload).
+		AssertStatus(http.StatusRequestEntityTooLarge)
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
 }

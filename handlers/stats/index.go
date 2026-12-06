@@ -136,6 +136,11 @@ func buildRanking(r *web.Request, startUTC, endUTC *time.Time) ([]StatsRankingRo
 			entry = &orphanEntry{name: trimmed}
 			orphans[key] = entry
 			orphanOrder = append(orphanOrder, key)
+		} else if strings.Compare(trimmed, entry.name) < 0 {
+			// Regra determinística para nome de exibição de órfão: entre grafias que normalizam
+			// para a mesma chave (ex.: "andré", "André", "ANDRÉ"), vence a menor lexicográfica
+			// em código UTF-8, independente da ordem em que o GROUP BY do dialeto retorna grupos.
+			entry.name = trimmed
 		}
 		entry.goals += goalsDelta
 		entry.assists += assistsDelta
@@ -156,6 +161,8 @@ func buildRanking(r *web.Request, startUTC, endUTC *time.Time) ([]StatsRankingRo
 				gamesByName[key] += g.Total
 			}
 		}
+
+		slices.Sort(orphanOrder)
 
 		nextID := int64(-1)
 		for _, key := range orphanOrder {
@@ -193,7 +200,10 @@ func buildRanking(r *web.Request, startUTC, endUTC *time.Time) ([]StatsRankingRo
 		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Name, b.Name)
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
 	})
 
 	return rows, nil
@@ -258,6 +268,16 @@ func buildAttendance(r *web.Request, startUTC, endUTC *time.Time, loc *time.Loca
 		entries = append(entries, sortableAttendance{view: view, lastAt: row.LastPlayedAt})
 	}
 
+	slices.SortStableFunc(players, func(a, b AttendancePlayerView) int {
+		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
 	slices.SortStableFunc(entries, func(a, b sortableAttendance) int {
 		if a.lastAt == nil && b.lastAt != nil {
 			return -1
@@ -273,7 +293,13 @@ func buildAttendance(r *web.Request, startUTC, endUTC *time.Time, loc *time.Loca
 				return 1
 			}
 		}
-		return strings.Compare(a.view.Name, b.view.Name)
+		if c := strings.Compare(strings.ToLower(a.view.Name), strings.ToLower(b.view.Name)); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.view.Name, b.view.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.view.ID, b.view.ID)
 	})
 
 	limit := min(8, len(entries))

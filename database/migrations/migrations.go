@@ -17,4 +17,6 @@ var All = []db.Migration{
 	{Name: "2026_11_11_000006_create_championship_audit_logs_table", Run: createChampionshipAuditLogsTable},
 	{Name: "2026_11_28_000006_create_player_relinks_table", Run: createPlayerRelinksTable},
 	{Name: "2026_12_06_000001_scope_matches_client_uuid_unique_by_user", Run: scopeMatchesClientUUIDUniqueByUser},
+	{Name: "2026_12_06_000002_backfill_match_players_from_matches_roster", Run: backfillMatchPlayersFromMatchesRoster},
+	{Name: "2026_12_06_000003_relink_orphan_player_stats", Run: relinkOrphanPlayerStats},
 }

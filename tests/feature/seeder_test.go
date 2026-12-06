@@ -256,3 +256,29 @@ func TestDemoSeederRandomPasswordVariesAndPrintsOnlyInLocal(t *testing.T) {
 		t.Fatal("unexpected hash collision")
 	}
 }
+
+func TestDemoSeederDoesNotPrintPasswordFromEnvInLocal(t *testing.T) {
+	const envPass = "local-explicit-env-pass-4321"
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"APP_ENV":            "local",
+		"PUBLIC_DISK_ROOT":   "",
+		"DEMO_SEED_ALLOW":    "",
+		"DEMO_SEED_PASSWORD": envPass,
+	}))
+
+	var out bytes.Buffer
+	if err := seeders.RunDemo(seeders.WithDemoOutput(client.Context(), &out)); err != nil {
+		t.Fatalf("RunDemo in local with DEMO_SEED_PASSWORD: %v", err)
+	}
+	if out.Len() != 0 || strings.Contains(out.String(), envPass) {
+		t.Fatalf("demo seeder must not print DEMO_SEED_PASSWORD even in APP_ENV=local, got %q", out.String())
+	}
+
+	demoTeam, err := model.Query[models.User]().WhereEq("email", "demo@naquadra.test").First(client.Context())
+	if err != nil {
+		t.Fatalf("load demo team: %v", err)
+	}
+	if !hash.Check(envPass, demoTeam.Password) {
+		t.Fatal("expected DEMO_SEED_PASSWORD hash to match in local")
+	}
+}

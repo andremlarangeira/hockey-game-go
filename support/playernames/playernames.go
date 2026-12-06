@@ -16,40 +16,93 @@ type PlayerRecord struct {
 	Name string
 }
 
-// NormalizeName collapses whitespace, transliterates diacritics to ASCII, and lowercases
-// the string, matching PHP's OrphanStatsRelinker::normalizeName.
+// latinSpecialASCII maps lowercased Latin/ligature/ordinal runes that NFD does not
+// decompose to ASCII, aligned with PHP's Illuminate\Support\Str::ascii (voku/portable-ascii).
+var latinSpecialASCII = map[rune]string{
+	'ª': "a",
+	'º': "o",
+	'ß': "ss",
+	'æ': "ae",
+	'ð': "d",
+	'ø': "o",
+	'þ': "th",
+	'đ': "d",
+	'ħ': "h",
+	'ı': "i",
+	'ĳ': "ij",
+	'ĸ': "k",
+	'ŀ': "l",
+	'ł': "l",
+	'ŉ': "n",
+	'ŋ': "n",
+	'œ': "oe",
+	'ŧ': "t",
+	'ſ': "s",
+	'ƒ': "f",
+	'ƚ': "l",
+	'ƶ': "z",
+	'ǉ': "lj",
+	'ǌ': "nj",
+	'ǳ': "dz",
+	'ȸ': "db",
+	'ȹ': "qp",
+	'ȼ': "c",
+	'ɇ': "e",
+	'ɉ': "j",
+	'ɏ': "y",
+	'ﬀ': "ff",
+	'ﬁ': "fi",
+	'ﬂ': "fl",
+	'ﬃ': "ffi",
+	'ﬄ': "ffl",
+	'ﬅ': "st",
+	'ﬆ': "st",
+}
+
+// NormalizeName collapses whitespace, transliterates Latin diacritics and special Latin
+// characters to ASCII (aligned with voku/portable-ascii), lowercases the string, and
+// preserves non-Latin runes that have no ASCII mapping (Cyrillic, Greek, Arabic, CJK, emoji)
+// so distinct non-Latin names never collapse into an empty string.
 func NormalizeName(name string) string {
 	collapsed := strings.Join(strings.Fields(name), " ")
 	if collapsed == "" {
 		return ""
 	}
 
-	decomposed := norm.NFD.String(strings.ToLower(collapsed))
+	lowered := strings.ToLower(collapsed)
 	var b strings.Builder
-	b.Grow(len(decomposed))
-	for _, r := range decomposed {
-		if unicode.Is(unicode.Mn, r) {
-			continue
-		}
-		switch r {
-		case 'ß':
-			b.WriteString("ss")
-		case 'æ':
-			b.WriteString("ae")
-		case 'œ':
-			b.WriteString("oe")
-		case 'ø':
-			b.WriteByte('o')
-		case 'ł':
-			b.WriteByte('l')
-		case 'đ', 'ð':
-			b.WriteByte('d')
-		case 'þ':
-			b.WriteString("th")
-		default:
-			if r <= unicode.MaxASCII {
+	b.Grow(len(lowered))
+
+	lastWasLatin := false
+	for _, r := range lowered {
+		switch {
+		case r <= unicode.MaxASCII:
+			b.WriteRune(r)
+			lastWasLatin = (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		case latinSpecialASCII[r] != "":
+			b.WriteString(latinSpecialASCII[r])
+			lastWasLatin = true
+		case unicode.Is(unicode.Latin, r):
+			for _, dr := range norm.NFD.String(string(r)) {
+				if unicode.Is(unicode.Mn, dr) {
+					continue
+				}
+				if repl, ok := latinSpecialASCII[dr]; ok {
+					b.WriteString(repl)
+				} else {
+					b.WriteRune(dr)
+				}
+			}
+			lastWasLatin = true
+		case unicode.Is(unicode.Mn, r):
+			// Strip combining marks attached to Latin letters (e.g. Turkish İ -> i+\u0307
+			// or pre-decomposed NFD input), while keeping non-Latin marks (e.g. kana dakuten).
+			if !lastWasLatin {
 				b.WriteRune(r)
 			}
+		default:
+			b.WriteRune(r)
+			lastWasLatin = false
 		}
 	}
 

@@ -44,7 +44,7 @@ func (f *StoreMatchInput) Rules() validation.Rules {
 			Invalid("Informe um número inteiro válido para o placar visitante."),
 		rule.Field(&f.Settings, rules.Required()).Label("configurações"),
 		rule.Field(&f.Roster, rules.Required()).Label("elenco"),
-		rule.Field(&f.Timeline, rules.Present(), rules.MaxItems(10000)).Label("linha do tempo"),
+		rule.Field(&f.Timeline, rules.Present(), rules.MaxItems(3000)).Label("linha do tempo"),
 		rule.Field(&f.Goals, rules.Present(), rules.MaxItems(500)).Label("gols"),
 	)
 }

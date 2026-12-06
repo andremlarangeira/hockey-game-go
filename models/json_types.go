@@ -59,6 +59,7 @@ type RosterPlayer struct {
 	JerseyNumber int     `json:"jersey_number"`
 	Level        float64 `json:"level"`
 	PhotoURL     *string `json:"photo_url,omitempty"`
+	Present      *bool   `json:"present,omitempty"`
 }
 
 func (p *RosterPlayer) UnmarshalJSON(data []byte) error {
@@ -68,6 +69,7 @@ func (p *RosterPlayer) UnmarshalJSON(data []byte) error {
 		JerseyNumber int     `json:"jersey_number"`
 		Level        any     `json:"level"`
 		PhotoURL     *string `json:"photo_url"`
+		Present      *bool   `json:"present"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -83,6 +85,7 @@ func (p *RosterPlayer) UnmarshalJSON(data []byte) error {
 	p.JerseyNumber = raw.JerseyNumber
 	p.Level = level
 	p.PhotoURL = raw.PhotoURL
+	p.Present = raw.Present
 	return nil
 }
 

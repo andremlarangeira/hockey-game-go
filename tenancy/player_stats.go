@@ -3,6 +3,7 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -282,7 +283,9 @@ func ReadPlayerTrendEntries(ctx context.Context, playerID int64, startUTC, endUT
 				"matches.finished_at",
 				"matches.started_at",
 				"matches.created_at",
-			),
+			).
+			OrderBy("matches.id").
+			OrderBy("goals.id"),
 		"matches",
 		startUTC,
 		endUTC,
@@ -365,6 +368,7 @@ func ReadTeamRankingAggregates(ctx context.Context, startUTC, endUTC *time.Time)
 	players, err := model.Query[models.Player]().
 		WhereEq("user_id", user.ID).
 		OrderBy("name").
+		OrderBy("id").
 		Get(ctx)
 	if err != nil {
 		return TeamRankingAggregates{}, err
@@ -409,10 +413,13 @@ func ReadTeamRankingAggregates(ctx context.Context, startUTC, endUTC *time.Time)
 				endUTC,
 			)
 		}
-		orphanGames, err = orphanGamesQ.GroupBy("match_players.player_name").Get[OrphanCountRow](ctx)
+		orphanGames, err = orphanGamesQ.GroupBy("match_players.player_name").OrderBy("match_players.player_name").Get[OrphanCountRow](ctx)
 		if err != nil {
 			return TeamRankingAggregates{}, err
 		}
+		slices.SortFunc(orphanGames, func(a, b OrphanCountRow) int {
+			return strings.Compare(a.PlayerName, b.PlayerName)
+		})
 	}
 
 	return TeamRankingAggregates{
@@ -516,7 +523,14 @@ func readOrphanGoalCounts(ctx context.Context, userID int64, nameCol, idCol stri
 		)
 	}
 
-	return q.GroupBy(nameRef).Get[OrphanCountRow](ctx)
+	rows, err := q.GroupBy(nameRef).OrderBy(nameRef).Get[OrphanCountRow](ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(rows, func(a, b OrphanCountRow) int {
+		return strings.Compare(a.PlayerName, b.PlayerName)
+	})
+	return rows, nil
 }
 
 // ReadTeamAttendanceAggregates computes active players, total matches, per-player games,
@@ -568,6 +582,7 @@ func ReadTeamAttendanceAggregates(ctx context.Context, startUTC, endUTC *time.Ti
 		WhereEq("user_id", user.ID).
 		WhereNull("archived_at").
 		OrderBy("name").
+		OrderBy("id").
 		Get(ctx)
 	if err != nil {
 		return TeamAttendanceAggregates{}, err
@@ -609,6 +624,7 @@ func ReadAvailableYearTimestamps(ctx context.Context, fromMatches bool) ([]time.
 		rows, err := db.Table("match_players").
 			WhereEq("user_id", user.ID).
 			Select("created_at").
+			OrderBy("id").
 			Get[mpRow](ctx)
 		if err != nil {
 			return nil, err
@@ -630,6 +646,7 @@ func ReadAvailableYearTimestamps(ctx context.Context, fromMatches bool) ([]time.
 	rows, err := db.Table("matches").
 		WhereEq("user_id", user.ID).
 		Select("finished_at", "started_at", "created_at").
+		OrderBy("id").
 		Get[matchDateRow](ctx)
 	if err != nil {
 		return nil, err

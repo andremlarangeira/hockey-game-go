@@ -91,6 +91,7 @@ func ShowPlayer(r *web.Request) *web.Response {
 
 	matchDates, err := tenancy.Query[models.HockeyMatch](r, nil).
 		Select("finished_at", "started_at", "created_at").
+		OrderBy("id").
 		Get(r)
 	if err != nil {
 		return web.Fail(err)

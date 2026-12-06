@@ -277,7 +277,19 @@ func sortTeamStats(bucket map[string]*ShowPlayerStatView, keys []string) []ShowP
 		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Name, b.Name)
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		if a.JerseyNumber != nil && b.JerseyNumber != nil {
+			return cmp.Compare(*a.JerseyNumber, *b.JerseyNumber)
+		}
+		if a.JerseyNumber != nil {
+			return -1
+		}
+		if b.JerseyNumber != nil {
+			return 1
+		}
+		return 0
 	})
 	return rows
 }

@@ -52,7 +52,7 @@ Os 4 testes de link público do `MatchTest.php` foram propositalmente postergado
 | `StatsTest`: `estatísticas agregam em SQL via goals e match_players sem carregar a tabela matches` | `TestStatsIndexAllPeriodAggregatesWithoutQueryingMatchesTable` | Verifica via `options.QueryListener` que `GET /estatisticas` (`period=all`) executa 0 queries com `FROM matches`. |
 | `StatsTest`: `filtro mensal usa os limites UTC do fuso de exibição e a página do jogador respeita o período` | `TestStatsIndexMonthlyFilterRespectsDisplayTimezoneUTCBoundary` | Virada `02:59:59Z` vs `03:00:00Z` em `America/Sao_Paulo`. |
 | `StatsTest`: `presença calcula frequência e sumidos a partir de match_players no período` | `TestStatsIndexAttendanceTabCalculatesFrequencyAndMissingPlayers` | `?aba=presenca`, exclui arquivados, confere `missing`. |
-| `StatsTest`: `rejeita filtro de período inválido` / validação | `TestStatsIndexRejectsInvalidPeriodWith422` | |
+| `StatsTest`: `rejeita filtro de período inválido` / validação | `TestStatsIndexRejectsInvalidPeriodWith422` | *(Go extra — sem equivalente em `StatsTest.php`; PHP faz redirect 302 em período inválido)* |
 | `support/playernames` unit tests | `support/playernames/playernames_test.go` | Normalização Unicode/NFD + acentos/espaços e unicidade/ambiguidade. |
 | `TenantIsolationTest` (partidas & estatísticas) | `TestHttpTenantIsolationMatchesAndStats` + `TestTenantIsolation_{HockeyMatch,Goal,MatchPlayer}` + `TestTenancyDeleteWhereAndHasForeignIDs` | Inclui `client_uuid` duplicado entre tenants distintos criando duas partidas independentes. |
 

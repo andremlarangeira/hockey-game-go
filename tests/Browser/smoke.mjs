@@ -337,31 +337,27 @@ try {
     await page.locator('[data-scorer-id]').last().click();
     await page.locator('[data-test="sem-assistencia"]').click();
     await page.locator('[data-test="contagem-gol"]').waitFor();
-    await page.waitForFunction(
-        (before) => window.testBeeps.length >= before + 2,
-        beepsBeforeSecondGoal,
-    );
-    const beepsDelta =
-        (await page.evaluate(() => window.testBeeps.length)) -
-        beepsBeforeSecondGoal;
-    assert.ok(
-        beepsDelta >= 2 && beepsDelta <= 4,
-        'Os bipes não são repetidos durante a contagem',
-    );
     await page.screenshot({
         path: `${shots}/07-placar-contagem-apos-gol-paisagem.png`,
         fullPage: true,
     });
+    await page.waitForFunction(
+        () => document.querySelector('[data-test="contagem-gol"]') === null,
+        null,
+        { timeout: 10000 },
+    );
+    const beepsDelta =
+        (await page.evaluate(() => window.testBeeps.length)) -
+        beepsBeforeSecondGoal;
+    assert.equal(
+        beepsDelta,
+        5,
+        'A contagem pós-gol emite exatamente cinco bipes de 880 Hz',
+    );
     await page.reload();
-    await page
-        .locator('[data-test="contagem-gol"]')
-        .waitFor({ timeout: 10000 });
     assert.equal(
         await page.locator('[data-test="placar-casa"]').innerText(),
         '2',
-    );
-    await page.waitForFunction(
-        () => document.querySelector('[data-test="contagem-gol"]') === null,
     );
     await page.getByRole('button', { name: 'Desfazer gol' }).click();
     assert.equal(
