@@ -67,6 +67,7 @@ APP_KEY_VALUE="$(node -e 'const c = require("node:crypto"); console.log("base64:
 DEMO_PASSWORD_VALUE="$(node -e 'const c = require("node:crypto"); console.log(c.randomBytes(24).toString("base64url"));')"
 BASE_DB="$TMP_DIR/base.sqlite"
 SHOTS_DIR="$TMP_DIR/shots"
+CHAMPIONSHIP_SHOTS_DIR="${CHAMPIONSHIP_SCREENSHOT_DIR:-/tmp/hockey-championships-shots}"
 mkdir -p "$SHOTS_DIR"
 
 APP_NAME="Hockey Game" \
@@ -103,7 +104,7 @@ DEMO_SEED_ALLOW="true" \
 DEMO_SEED_PASSWORD="$DEMO_PASSWORD_VALUE" \
 "$BIN_PATH" db:seed demo --force >/dev/null
 
-for script in smoke.mjs recursos.mjs offline.mjs public.mjs; do
+for script in smoke.mjs recursos.mjs offline.mjs public.mjs championships.mjs; do
     name="${script%.mjs}"
     db_file="$TMP_DIR/${name}.sqlite"
     public_root="$TMP_DIR/public-${name}"
@@ -144,9 +145,10 @@ for script in smoke.mjs recursos.mjs offline.mjs public.mjs; do
     HOCKEY_DEMO_EMAIL="demo@naquadra.test" \
     HOCKEY_DEMO_PASSWORD="$DEMO_PASSWORD_VALUE" \
     SCREENSHOT_DIR="$SHOTS_DIR" \
+    CHAMPIONSHIP_SCREENSHOT_DIR="$CHAMPIONSHIP_SHOTS_DIR" \
     timeout 240 node "tests/Browser/${script}"
 
     stop_server
 done
 
-echo "E2E 4/4 concluído com sucesso."
+echo "E2E 5/5 concluído com sucesso."

@@ -27,6 +27,15 @@ var ErrColumnNotAllowed = errors.New("tenancy: column is not allowed in update")
 // declared in TenantRefs points to a missing, soft-deleted, or other-tenant record.
 var ErrCrossTenantReference = errors.New("tenancy: foreign key references missing or cross-tenant record")
 
+// ErrImmutableModel is returned when attempting to update or delete an insert-only model.
+var ErrImmutableModel = errors.New("tenancy: model is insert-only and cannot be modified or deleted")
+
+// InsertOnly is implemented by append-only models (such as championship_audit_logs)
+// that must never be updated or deleted through tenancy.
+type InsertOnly interface {
+	IsInsertOnly() bool
+}
+
 // OwnedResource is implemented by tenant-scoped models whose user_id must always
 // be enforced by the authenticated user rather than request input.
 type OwnedResource interface {
@@ -300,6 +309,17 @@ func currentUser(ctx context.Context) *models.User {
 	return models.CurrentUser(ctx)
 }
 
+func isInsertOnly[T any]() bool {
+	var zero T
+	if io, ok := any(zero).(InsertOnly); ok && io.IsInsertOnly() {
+		return true
+	}
+	if io, ok := any(&zero).(InsertOnly); ok && io.IsInsertOnly() {
+		return true
+	}
+	return false
+}
+
 func softDeleteColumn[T any]() (string, bool) {
 	var zero T
 	if sd, ok := any(zero).(SoftDeletes); ok {
@@ -481,6 +501,9 @@ func UpdateWhere[T Updatable](ctx context.Context, build func(*Filter[T]) *Filte
 }
 
 func filterUpdatableValues[T Updatable](values db.Values) (db.Values, error) {
+	if isInsertOnly[T]() {
+		return nil, ErrImmutableModel
+	}
 	sdCol, hasSD := softDeleteColumn[T]()
 
 	var zero T
@@ -545,6 +568,9 @@ func Delete[T any](ctx context.Context, id int64) (int64, error) {
 	if user == nil {
 		return 0, auth.ErrUnauthenticated
 	}
+	if isInsertOnly[T]() {
+		return 0, ErrImmutableModel
+	}
 
 	if col, ok := softDeleteColumn[T](); ok {
 		return model.Query[T]().
@@ -570,6 +596,9 @@ func DeleteWhere[T any](ctx context.Context, build func(*Filter[T]) *Filter[T]) 
 	user := currentUser(ctx)
 	if user == nil {
 		return 0, auth.ErrUnauthenticated
+	}
+	if isInsertOnly[T]() {
+		return 0, ErrImmutableModel
 	}
 
 	q := model.Query[T]()

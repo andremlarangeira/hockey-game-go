@@ -33,7 +33,7 @@ import (
 	"app/tests"
 )
 
-type fkCrossTenantCase[T tenancy.Updatable] struct {
+type fkCrossTenantCase[T any] struct {
 	column     string
 	nullable   bool
 	updatable  bool
@@ -43,6 +43,18 @@ type fkCrossTenantCase[T tenancy.Updatable] struct {
 	crossID    func() any
 	ownID      func() any
 	getRefVal  func(T) *int64
+}
+
+type insertOnlyTenantIsolationSpec[T any] struct {
+	routeSlug   string
+	filterCol   string
+	filterMine  any
+	filterOther any
+	getID       func(T) int64
+	getUserID   func(T) int64
+	createBoth  func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (T, T)
+	forgedNew   func(tenantA, tenantB models.User, mine T) *T
+	fkCases     func() []fkCrossTenantCase[T]
 }
 
 type tenantIsolationSpec[T tenancy.Updatable] struct {
@@ -62,22 +74,23 @@ type tenantIsolationSpec[T tenancy.Updatable] struct {
 
 type tenantTableEntry struct {
 	table            string
-	updatable        tenancy.Updatable
+	modelSample      any
 	modelType        reflect.Type
+	insertOnly       bool
 	isolationTestRef string
 }
 
 var tenantIsolationRegistry = []tenantTableEntry{
-	{table: "players", updatable: models.Player{}, modelType: reflect.TypeFor[models.Player](), isolationTestRef: "TestTenantIsolation_Player"},
-	{table: "matches", updatable: models.HockeyMatch{}, modelType: reflect.TypeFor[models.HockeyMatch](), isolationTestRef: "TestTenantIsolation_HockeyMatch"},
-	{table: "goals", updatable: models.Goal{}, modelType: reflect.TypeFor[models.Goal](), isolationTestRef: "TestTenantIsolation_Goal"},
-	{table: "match_players", updatable: models.MatchPlayer{}, modelType: reflect.TypeFor[models.MatchPlayer](), isolationTestRef: "TestTenantIsolation_MatchPlayer"},
-	{table: "championships", updatable: models.Championship{}, modelType: reflect.TypeFor[models.Championship](), isolationTestRef: "TestTenantIsolation_Championship"},
-	{table: "championship_teams", updatable: models.ChampionshipTeam{}, modelType: reflect.TypeFor[models.ChampionshipTeam](), isolationTestRef: "TestTenantIsolation_ChampionshipTeam"},
-	{table: "championship_players", updatable: models.ChampionshipPlayer{}, modelType: reflect.TypeFor[models.ChampionshipPlayer](), isolationTestRef: "TestTenantIsolation_ChampionshipPlayer"},
-	{table: "championship_games", updatable: models.ChampionshipGame{}, modelType: reflect.TypeFor[models.ChampionshipGame](), isolationTestRef: "TestTenantIsolation_ChampionshipGame"},
-	{table: "championship_game_events", updatable: models.ChampionshipGameEvent{}, modelType: reflect.TypeFor[models.ChampionshipGameEvent](), isolationTestRef: "TestTenantIsolation_ChampionshipGameEvent"},
-	{table: "championship_audit_logs", updatable: models.ChampionshipAuditLog{}, modelType: reflect.TypeFor[models.ChampionshipAuditLog](), isolationTestRef: "TestTenantIsolation_ChampionshipAuditLog"},
+	{table: "players", modelSample: models.Player{}, modelType: reflect.TypeFor[models.Player](), isolationTestRef: "TestTenantIsolation_Player"},
+	{table: "matches", modelSample: models.HockeyMatch{}, modelType: reflect.TypeFor[models.HockeyMatch](), isolationTestRef: "TestTenantIsolation_HockeyMatch"},
+	{table: "goals", modelSample: models.Goal{}, modelType: reflect.TypeFor[models.Goal](), isolationTestRef: "TestTenantIsolation_Goal"},
+	{table: "match_players", modelSample: models.MatchPlayer{}, modelType: reflect.TypeFor[models.MatchPlayer](), isolationTestRef: "TestTenantIsolation_MatchPlayer"},
+	{table: "championships", modelSample: models.Championship{}, modelType: reflect.TypeFor[models.Championship](), isolationTestRef: "TestTenantIsolation_Championship"},
+	{table: "championship_teams", modelSample: models.ChampionshipTeam{}, modelType: reflect.TypeFor[models.ChampionshipTeam](), isolationTestRef: "TestTenantIsolation_ChampionshipTeam"},
+	{table: "championship_players", modelSample: models.ChampionshipPlayer{}, modelType: reflect.TypeFor[models.ChampionshipPlayer](), isolationTestRef: "TestTenantIsolation_ChampionshipPlayer"},
+	{table: "championship_games", modelSample: models.ChampionshipGame{}, modelType: reflect.TypeFor[models.ChampionshipGame](), isolationTestRef: "TestTenantIsolation_ChampionshipGame"},
+	{table: "championship_game_events", modelSample: models.ChampionshipGameEvent{}, modelType: reflect.TypeFor[models.ChampionshipGameEvent](), isolationTestRef: "TestTenantIsolation_ChampionshipGameEvent"},
+	{table: "championship_audit_logs", modelSample: models.ChampionshipAuditLog{}, modelType: reflect.TypeFor[models.ChampionshipAuditLog](), insertOnly: true, isolationTestRef: "TestTenantIsolation_ChampionshipAuditLog"},
 }
 
 // nonTenantTables lists every schema table without a user_id column and why it is
@@ -101,7 +114,7 @@ var tenantRefExceptions = map[string]map[string]string{
 	},
 }
 
-func newModelIsolationClient[T tenancy.Updatable](t *testing.T, routeSlug string) *laraveltest.Client {
+func newModelIsolationClient[T any](t *testing.T, routeSlug string) *laraveltest.Client {
 	t.Helper()
 
 	opts := bootstrap.Options()
@@ -145,6 +158,196 @@ func newModelIsolationClient[T tenancy.Updatable](t *testing.T, routeSlug string
 		}),
 		laraveltest.RefreshDatabase,
 	)
+}
+
+func runInsertOnlyTenantIsolationSuite[T any, PT interface {
+	*T
+	tenancy.OwnedResource
+}](t *testing.T, spec insertOnlyTenantIsolationSpec[T]) {
+	t.Helper()
+
+	client := newModelIsolationClient[T](t, spec.routeSlug)
+	tenantA := client.Create(factories.User)
+	tenantB := client.Create(factories.User)
+
+	mine, theirs := spec.createBoth(t, client, tenantA, tenantB)
+	mineID := spec.getID(mine)
+	theirsID := spec.getID(theirs)
+
+	ctxA := client.ActingAs(&tenantA).Context()
+	ctxB := client.ActingAs(&tenantB).Context()
+
+	t.Run("read", func(t *testing.T) {
+		if _, err := tenancy.FindByID[T](ctxA, theirsID); !db.IsNotFound(err) {
+			t.Fatalf("FindByID other tenant: got err=%v, want not found", err)
+		}
+
+		client.ActingAs(&tenantA).
+			GetJSON(fmt.Sprintf("/_test/isolation/%s/%d", spec.routeSlug, theirsID)).
+			AssertNotFound()
+
+		client.ActingAs(&tenantA).
+			GetJSON(fmt.Sprintf("/_test/isolation/%s/%d", spec.routeSlug, mineID)).
+			AssertOK()
+
+		gotMine, err := tenancy.FindByID[T](ctxA, mineID)
+		if err != nil {
+			t.Fatalf("FindByID own tenant: %v", err)
+		}
+		if spec.getID(gotMine) != mineID || spec.getUserID(gotMine) != tenantA.ID {
+			t.Fatalf("unexpected FindByID result: id=%d user_id=%d", spec.getID(gotMine), spec.getUserID(gotMine))
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		items, err := tenancy.Query[T](ctxA, nil).Get(ctxA)
+		if err != nil {
+			t.Fatalf("tenancy.Query nil build: %v", err)
+		}
+		if len(items) != 1 || spec.getID(items[0]) != mineID {
+			t.Fatalf("tenancy.Query expected [id=%d], got %d items", mineID, len(items))
+		}
+
+		orItems, err := tenancy.Query[T](ctxA, func(q *tenancy.Filter[T]) *tenancy.Filter[T] {
+			return q.WhereEq(spec.filterCol, spec.filterMine).OrWhereEq(spec.filterCol, spec.filterOther)
+		}).Get(ctxA)
+		if err != nil {
+			t.Fatalf("tenancy.Query OrWhereEq: %v", err)
+		}
+		if len(orItems) != 1 || spec.getID(orItems[0]) != mineID {
+			t.Fatalf("tenancy leak via OrWhereEq: got %d items (want 1 with id=%d)", len(orItems), mineID)
+		}
+
+		isolatedOr, err := tenancy.Query[T](ctxA, func(q *tenancy.Filter[T]) *tenancy.Filter[T] {
+			return q.OrWhereEq(spec.filterCol, spec.filterOther)
+		}).Get(ctxA)
+		if err != nil {
+			t.Fatalf("tenancy.Query isolated OrWhereEq: %v", err)
+		}
+		if len(isolatedOr) != 0 {
+			t.Fatalf("tenancy leak via isolated OrWhereEq: got %d items, want 0", len(isolatedOr))
+		}
+
+		unauth, err := tenancy.Query[T](client.Context(), nil).Get(client.Context())
+		if err != nil {
+			t.Fatalf("unauthenticated tenancy.Query: %v", err)
+		}
+		if len(unauth) != 0 {
+			t.Fatalf("unauthenticated query leaked %d items", len(unauth))
+		}
+	})
+
+	t.Run("immutable_delete", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			id   int64
+		}{
+			{name: "own", id: mineID},
+			{name: "cross_tenant", id: theirsID},
+		} {
+			affected, err := tenancy.Delete[T](ctxA, tc.id)
+			if !errors.Is(err, tenancy.ErrImmutableModel) || affected != 0 {
+				t.Fatalf("Delete %s: affected=%d err=%v, want 0 / ErrImmutableModel", tc.name, affected, err)
+			}
+		}
+
+		affected, err := tenancy.DeleteWhere[T](ctxA, func(q *tenancy.Filter[T]) *tenancy.Filter[T] {
+			return q.WhereEq("id", mineID)
+		})
+		if !errors.Is(err, tenancy.ErrImmutableModel) || affected != 0 {
+			t.Fatalf("DeleteWhere own: affected=%d err=%v, want 0 / ErrImmutableModel", affected, err)
+		}
+
+		if _, err := tenancy.FindByID[T](ctxA, mineID); err != nil {
+			t.Fatalf("own insert-only record disappeared: %v", err)
+		}
+		if _, err := tenancy.FindByID[T](ctxB, theirsID); err != nil {
+			t.Fatalf("tenant B insert-only record disappeared: %v", err)
+		}
+	})
+
+	t.Run("input_user_id_ignored", func(t *testing.T) {
+		forged := PT(spec.forgedNew(tenantA, tenantB, mine))
+		forged.SetUserID(tenantB.ID)
+		if err := tenancy.Create[T, PT](ctxA, forged); err != nil {
+			t.Fatalf("tenancy.Create with forged user_id: %v", err)
+		}
+		if spec.getUserID(*forged) != tenantA.ID {
+			t.Fatalf("Create stored user_id=%d, want %d", spec.getUserID(*forged), tenantA.ID)
+		}
+	})
+
+	var zero T
+	if tr, hasRefs := any(zero).(tenancy.TenantRefs); hasRefs {
+		t.Run("fk_cross_tenant", func(t *testing.T) {
+			expectedRefs := tr.TenantRefs()
+			if spec.fkCases == nil {
+				t.Fatalf("%T implements TenantRefs but spec.fkCases is nil", zero)
+			}
+			cases := spec.fkCases()
+			covered := make(map[string]bool, len(cases))
+
+			for _, fk := range cases {
+				if _, ok := expectedRefs[fk.column]; !ok {
+					t.Fatalf("fkCase column %q is not declared in %T.TenantRefs()", fk.column, zero)
+				}
+				covered[fk.column] = true
+
+				t.Run("create_"+fk.column, func(t *testing.T) {
+					beforeCount, err := model.Query[T]().Count(client.Context())
+					if err != nil {
+						t.Fatalf("count before cross-tenant create: %v", err)
+					}
+
+					crossRec := PT(fk.buildCross())
+					err = tenancy.Create[T, PT](ctxA, crossRec)
+					if !errors.Is(err, tenancy.ErrCrossTenantReference) {
+						t.Fatalf("Create with cross-tenant %s: err=%v, want ErrCrossTenantReference", fk.column, err)
+					}
+
+					afterCount, err := model.Query[T]().Count(client.Context())
+					if err != nil {
+						t.Fatalf("count after failed create: %v", err)
+					}
+					if afterCount != beforeCount {
+						t.Fatalf("cross-tenant Create wrote row despite error: before=%d after=%d", beforeCount, afterCount)
+					}
+
+					ownRec := PT(fk.buildOwn())
+					if err := tenancy.Create[T, PT](ctxA, ownRec); err != nil {
+						t.Fatalf("Create with own-tenant %s: %v", fk.column, err)
+					}
+					loaded, err := tenancy.FindByID[T](ctxA, spec.getID(*ownRec))
+					if err != nil {
+						t.Fatalf("reload own-tenant created record: %v", err)
+					}
+					if got := fk.getRefVal(loaded); got == nil || *got == 0 {
+						t.Fatalf("expected non-nil %s after own-tenant Create, got %v", fk.column, got)
+					}
+
+					if fk.nullable {
+						nilRec := PT(fk.buildNil())
+						if err := tenancy.Create[T, PT](ctxA, nilRec); err != nil {
+							t.Fatalf("Create with nil %s: %v", fk.column, err)
+						}
+						loadedNil, err := tenancy.FindByID[T](ctxA, spec.getID(*nilRec))
+						if err != nil {
+							t.Fatalf("reload nil-FK created record: %v", err)
+						}
+						if got := fk.getRefVal(loadedNil); got != nil {
+							t.Fatalf("expected nil %s after nil Create, got %v", fk.column, *got)
+						}
+					}
+				})
+			}
+
+			for col := range expectedRefs {
+				if !covered[col] {
+					t.Fatalf("TenantRefs() column %q on %T is missing from fkCases", col, zero)
+				}
+			}
+		})
+	}
 }
 
 func runTenantIsolationSuite[T tenancy.Updatable, PT interface {
@@ -1337,21 +1540,13 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 	var gameA, gameA2, gameB models.ChampionshipGame
 	var recordedAt time.Time
 
-	runTenantIsolationSuite[models.ChampionshipAuditLog, *models.ChampionshipAuditLog](t, tenantIsolationSpec[models.ChampionshipAuditLog]{
+	runInsertOnlyTenantIsolationSuite[models.ChampionshipAuditLog, *models.ChampionshipAuditLog](t, insertOnlyTenantIsolationSpec[models.ChampionshipAuditLog]{
 		routeSlug:   "championship-audit-logs",
 		filterCol:   "action",
 		filterMine:  "action_alpha",
 		filterOther: "action_beta",
-		updateCol:   "reason",
-		updateVal:   "Motivo atualizado",
 		getID:       func(m models.ChampionshipAuditLog) int64 { return m.ID },
 		getUserID:   func(m models.ChampionshipAuditLog) int64 { return m.UserID },
-		getCheckVal: func(m models.ChampionshipAuditLog) any {
-			if m.Reason == nil {
-				return ""
-			}
-			return *m.Reason
-		},
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipAuditLog, models.ChampionshipAuditLog) {
 			champA = client.Create(factories.Championship.For("user", tenantA))
 			champA2 = client.Create(factories.Championship.For("user", tenantA))
@@ -1396,7 +1591,6 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 			return []fkCrossTenantCase[models.ChampionshipAuditLog]{
 				{
 					column:     "championship_id",
-					updatable:  true,
 					buildCross: func() *models.ChampionshipAuditLog { return newAudit(champB.ID, nil) },
 					buildOwn:   func() *models.ChampionshipAuditLog { return newAudit(champA.ID, nil) },
 					crossID:    func() any { return champB.ID },
@@ -1406,7 +1600,6 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 				{
 					column:     "championship_game_id",
 					nullable:   true,
-					updatable:  true,
 					buildCross: func() *models.ChampionshipAuditLog { return newAudit(champA.ID, &gameB.ID) },
 					buildOwn:   func() *models.ChampionshipAuditLog { return newAudit(champA.ID, &gameA.ID) },
 					buildNil:   func() *models.ChampionshipAuditLog { return newAudit(champA.ID, nil) },
@@ -1418,8 +1611,19 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 		},
 	})
 
-	// ActorUserID is forced to the authenticated tenant on Create and blocked from UpdatableColumns().
-	t.Run("actor_user_id_forced_and_immutable", func(t *testing.T) {
+	// ActorUserID is forced to the authenticated tenant on Create and ChampionshipAuditLog is strictly insert-only.
+	t.Run("actor_user_id_forced_and_insert_only", func(t *testing.T) {
+		var sample models.ChampionshipAuditLog
+		if _, isUpdatable := any(sample).(tenancy.Updatable); isUpdatable {
+			t.Fatal("ChampionshipAuditLog must NOT implement tenancy.Updatable")
+		}
+		if _, hasMethod := reflect.TypeFor[models.ChampionshipAuditLog]().MethodByName("UpdatableColumns"); hasMethod {
+			t.Fatal("ChampionshipAuditLog must NOT expose UpdatableColumns()")
+		}
+		if !sample.IsInsertOnly() {
+			t.Fatal("ChampionshipAuditLog.IsInsertOnly() must be true")
+		}
+
 		client := tests.New(t)
 		tenantA := client.Create(factories.User)
 		tenantB := client.Create(factories.User)
@@ -1447,12 +1651,18 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 			t.Fatalf("DB ActorUserID = %d, want %d", reloaded.ActorUserID, tenantA.ID)
 		}
 
-		affected, err := tenancy.Update[models.ChampionshipAuditLog](ctxA, entry.ID, db.Values{"actor_user_id": tenantB.ID})
-		if !errors.Is(err, tenancy.ErrColumnNotAllowed) {
-			t.Fatalf("Update actor_user_id: err=%v, want ErrColumnNotAllowed", err)
+		if affected, err := tenancy.Delete[models.ChampionshipAuditLog](ctxA, entry.ID); !errors.Is(err, tenancy.ErrImmutableModel) || affected != 0 {
+			t.Fatalf("Delete audit log: affected=%d err=%v, want 0 / ErrImmutableModel", affected, err)
 		}
-		if affected != 0 {
-			t.Fatalf("Update actor_user_id affected=%d, want 0", affected)
+		if affected, err := tenancy.DeleteWhere[models.ChampionshipAuditLog](ctxA, func(q *tenancy.Filter[models.ChampionshipAuditLog]) *tenancy.Filter[models.ChampionshipAuditLog] {
+			return q.WhereEq("championship_id", champA.ID)
+		}); !errors.Is(err, tenancy.ErrImmutableModel) || affected != 0 {
+			t.Fatalf("DeleteWhere audit log: affected=%d err=%v, want 0 / ErrImmutableModel", affected, err)
+		}
+
+		stillThere, err := tenancy.FindByID[models.ChampionshipAuditLog](ctxA, entry.ID)
+		if err != nil || stillThere.ID != entry.ID {
+			t.Fatalf("audit log must remain intact after rejected delete: got=%+v err=%v", stillThere, err)
 		}
 	})
 }
@@ -1566,19 +1776,38 @@ func TestAllTenantOwnedTablesHaveIsolationTests(t *testing.T) {
 		if !ok {
 			t.Fatalf("table %q isolationTestRef %q does not exist in tests/feature/*_test.go", tableName, entry.isolationTestRef)
 		}
-		if !funcCallsTarget(fn, "runTenantIsolationSuite", featureFuncs, map[string]bool{}) {
-			t.Fatalf("table %q isolation test %q does not invoke runTenantIsolationSuite", tableName, entry.isolationTestRef)
-		}
 		if skipCall, hasSkip := funcHasSkip(fn, featureFuncs, map[string]bool{}); hasSkip {
 			t.Fatalf("table %q isolation test %q must not call %s", tableName, entry.isolationTestRef, skipCall)
 		}
 
-		cols := entry.updatable.UpdatableColumns()
+		if entry.insertOnly {
+			if _, isUpdatable := entry.modelSample.(tenancy.Updatable); isUpdatable {
+				t.Fatalf("insert-only table %q must not implement tenancy.Updatable", tableName)
+			}
+			io, isInsertOnly := entry.modelSample.(tenancy.InsertOnly)
+			if !isInsertOnly || !io.IsInsertOnly() {
+				t.Fatalf("insert-only table %q must implement tenancy.InsertOnly with IsInsertOnly() == true", tableName)
+			}
+			if !funcCallsTarget(fn, "runInsertOnlyTenantIsolationSuite", featureFuncs, map[string]bool{}) {
+				t.Fatalf("table %q isolation test %q does not invoke runInsertOnlyTenantIsolationSuite", tableName, entry.isolationTestRef)
+			}
+			continue
+		}
+
+		updatable, ok := entry.modelSample.(tenancy.Updatable)
+		if !ok {
+			t.Fatalf("table %q model must implement tenancy.Updatable", tableName)
+		}
+		if !funcCallsTarget(fn, "runTenantIsolationSuite", featureFuncs, map[string]bool{}) {
+			t.Fatalf("table %q isolation test %q does not invoke runTenantIsolationSuite", tableName, entry.isolationTestRef)
+		}
+
+		cols := updatable.UpdatableColumns()
 		if len(cols) == 0 {
 			t.Fatalf("table %q UpdatableColumns() must not be empty", tableName)
 		}
 		sdCol := ""
-		if sd, ok := entry.updatable.(tenancy.SoftDeletes); ok {
+		if sd, ok := entry.modelSample.(tenancy.SoftDeletes); ok {
 			sdCol = sd.SoftDeleteColumn()
 		}
 		for _, col := range cols {
@@ -1636,7 +1865,7 @@ func TestAllTenantOwnedTablesHaveTenantRefs(t *testing.T) {
 		}
 
 		var refs map[string]string
-		if tr, ok := entry.updatable.(tenancy.TenantRefs); ok {
+		if tr, ok := entry.modelSample.(tenancy.TenantRefs); ok {
 			refs = tr.TenantRefs()
 		}
 
@@ -1649,7 +1878,7 @@ func TestAllTenantOwnedTablesHaveTenantRefs(t *testing.T) {
 			_, inExceptions := exceptions[col.Name]
 			if !inRefs && !inExceptions {
 				t.Fatalf("tenant-owned table %q has FK column %q without entry in %T.TenantRefs() or tenantRefExceptions",
-					entry.table, col.Name, entry.updatable)
+					entry.table, col.Name, entry.modelSample)
 			}
 			if inRefs && inExceptions {
 				t.Fatalf("column %s.%s cannot be in both TenantRefs() and tenantRefExceptions", entry.table, col.Name)
@@ -1670,7 +1899,7 @@ func TestAllTenantOwnedTablesHaveTenantRefs(t *testing.T) {
 				t.Fatalf("schema.HasColumn(%s, %s): %v", entry.table, col, err)
 			}
 			if !hasCol {
-				t.Fatalf("%T.TenantRefs() declares unknown column %q on table %q", entry.updatable, col, entry.table)
+				t.Fatalf("%T.TenantRefs() declares unknown column %q on table %q", entry.modelSample, col, entry.table)
 			}
 		}
 	}

@@ -41,14 +41,6 @@ func (ChampionshipAuditLog) TenantRefs() map[string]string {
 	}
 }
 
-func (ChampionshipAuditLog) UpdatableColumns() []string {
-	return []string{
-		"championship_id",
-		"championship_game_id",
-		"action",
-		"reason",
-		"before_snapshot",
-		"after_snapshot",
-		"recorded_at",
-	}
+func (ChampionshipAuditLog) IsInsertOnly() bool {
+	return true
 }

@@ -18,6 +18,9 @@ const (
 	KindDuplicateSlotKey         ErrorKind = "duplicate_slot_key"
 	KindSelfPairing              ErrorKind = "self_pairing"
 	KindRandomSource             ErrorKind = "random_source"
+	KindInvalidEnum              ErrorKind = "invalid_enum"
+	KindLimitExceeded            ErrorKind = "limit_exceeded"
+	KindDomainRule               ErrorKind = "domain_rule"
 )
 
 var (
@@ -33,6 +36,9 @@ var (
 	ErrDuplicateSlotKey         = errors.New("championships: duplicate slot key")
 	ErrSelfPairing              = errors.New("championships: self pairing")
 	ErrRandomSource             = errors.New("championships: random source error")
+	ErrInvalidEnum              = errors.New("championships: invalid enum value")
+	ErrLimitExceeded            = errors.New("championships: limit exceeded")
+	ErrDomainRule               = errors.New("championships: domain rule violation")
 )
 
 var kindSentinels = map[ErrorKind]error{
@@ -48,6 +54,9 @@ var kindSentinels = map[ErrorKind]error{
 	KindDuplicateSlotKey:         ErrDuplicateSlotKey,
 	KindSelfPairing:              ErrSelfPairing,
 	KindRandomSource:             ErrRandomSource,
+	KindInvalidEnum:              ErrInvalidEnum,
+	KindLimitExceeded:            ErrLimitExceeded,
+	KindDomainRule:               ErrDomainRule,
 }
 
 // Error is a typed championship domain error carrying a Portuguese user-facing message.
@@ -56,8 +65,13 @@ type Error struct {
 	Message string
 }
 
-func newError(kind ErrorKind, message string) *Error {
+// NewError constructs a typed championship domain error.
+func NewError(kind ErrorKind, message string) *Error {
 	return &Error{Kind: kind, Message: message}
+}
+
+func newError(kind ErrorKind, message string) *Error {
+	return NewError(kind, message)
 }
 
 func (e *Error) Error() string {

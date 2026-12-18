@@ -2,6 +2,7 @@ package models_test
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/crypt"
 	"go.laravel.com/numeric"
 
+	"app/championships"
 	"app/models"
 )
 
@@ -45,6 +47,9 @@ func TestEnumsValidationAndLabels(t *testing.T) {
 	}
 	if models.GamePhase("unknown").IsValid() {
 		t.Fatal("expected invalid GamePhase")
+	}
+	if models.GamePhase("unknown").IsKnockout() {
+		t.Fatal("expected unknown GamePhase.IsKnockout() to be false")
 	}
 
 	for _, s := range []models.GameStatus{
@@ -181,6 +186,27 @@ func TestChampionshipRulesDefaultsAndJSONRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(roundTripped, custom) {
 		t.Fatalf("custom rules round-trip mismatch:\ngot:  %+v\nwant: %+v", roundTripped, custom)
+	}
+
+	// Single source of truth: models.ChampionshipRules uses championships.Rules decoder
+	// (accepting camelCase / legacy group_tie_mode and rejecting strict invalid scalars).
+	var camelDecoded models.ChampionshipRules
+	if err := json.Unmarshal([]byte(`{"groupsCount":4,"group_tie_mode":"overtime_shootout"}`), &camelDecoded); err != nil {
+		t.Fatalf("unmarshal camelCase/legacy rules: %v", err)
+	}
+	if camelDecoded.GroupsCount != 4 || !camelDecoded.AllowGroupOvertimeOrShootout {
+		t.Fatalf("unexpected camelCase/legacy rules: %+v", camelDecoded)
+	}
+
+	for _, badJSON := range []string{
+		`{"double_round_robin":"false"}`,
+		`{"groups_count":5.5}`,
+	} {
+		var bad models.ChampionshipRules
+		err := json.Unmarshal([]byte(badJSON), &bad)
+		if !errors.Is(err, championships.ErrInvalidRules) {
+			t.Fatalf("unmarshal %s: err = %v, want championships.ErrInvalidRules", badJSON, err)
+		}
 	}
 }
 

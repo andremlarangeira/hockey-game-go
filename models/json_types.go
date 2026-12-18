@@ -5,6 +5,8 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strconv"
+
+	"app/championships"
 )
 
 type SoundPreference struct {
@@ -139,97 +141,17 @@ type TimelineEvent struct {
 	Details        map[string]any `json:"details,omitempty"`
 }
 
-type ChampionshipRules struct {
-	GroupsCount                  int                   `json:"groups_count"`
-	QualifiersPerGroup           int                   `json:"qualifiers_per_group"`
-	ExtraBestQualifiers          int                   `json:"extra_best_qualifiers"`
-	DoubleRoundRobin             bool                  `json:"double_round_robin"`
-	PointsWin                    int                   `json:"points_win"`
-	PointsDraw                   int                   `json:"points_draw"`
-	PointsLoss                   int                   `json:"points_loss"`
-	AllowGroupOvertimeOrShootout bool                  `json:"allow_group_overtime_or_shootout"`
-	PointsOvertimeWin            int                   `json:"points_overtime_win"`
-	PointsOvertimeLoss           int                   `json:"points_overtime_loss"`
-	TieBreakOrder                []TieBreakCriterion   `json:"tie_break_order"`
-	PeriodMinutes                int                   `json:"period_minutes"`
-	PeriodsCount                 int                   `json:"periods_count"`
-	RestSeconds                  int                   `json:"rest_seconds"`
-	CountdownSeconds             int                   `json:"countdown_seconds"`
-	OvertimeMinutes              int                   `json:"overtime_minutes"`
-	KnockoutTieResolution        KnockoutTieResolution `json:"knockout_tie_resolution"`
-	HasThirdPlaceMatch           bool                  `json:"has_third_place_match"`
-	MaxAssistsPerGoal            int                   `json:"max_assists_per_goal"`
-}
+type ChampionshipRules = championships.Rules
 
 func DefaultTieBreakOrder() []TieBreakCriterion {
-	return []TieBreakCriterion{
-		TieBreakPoints,
-		TieBreakHeadToHead,
-		TieBreakGoalDifference,
-		TieBreakGoalsFor,
-		TieBreakWins,
-		TieBreakFewestGoalsAgainst,
-		TieBreakManualDraw,
-	}
+	return championships.DefaultTieBreakOrder()
 }
 
 func DefaultChampionshipRules() ChampionshipRules {
-	return ChampionshipRules{
-		GroupsCount:                  2,
-		QualifiersPerGroup:           2,
-		ExtraBestQualifiers:          0,
-		DoubleRoundRobin:             false,
-		PointsWin:                    3,
-		PointsDraw:                   1,
-		PointsLoss:                   0,
-		AllowGroupOvertimeOrShootout: false,
-		PointsOvertimeWin:            2,
-		PointsOvertimeLoss:           1,
-		TieBreakOrder:                DefaultTieBreakOrder(),
-		PeriodMinutes:                10,
-		PeriodsCount:                 2,
-		RestSeconds:                  120,
-		CountdownSeconds:             5,
-		OvertimeMinutes:              5,
-		KnockoutTieResolution:        KnockoutTieResolutionOvertimeThenShootout,
-		HasThirdPlaceMatch:           true,
-		MaxAssistsPerGoal:            2,
-	}
+	return championships.DefaultRules()
 }
 
-func (r ChampionshipRules) TotalQualifiers() int {
-	return (r.GroupsCount * r.QualifiersPerGroup) + r.ExtraBestQualifiers
-}
-
-func (r *ChampionshipRules) UnmarshalJSON(data []byte) error {
-	defaults := DefaultChampionshipRules()
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		*r = defaults
-		return nil
-	}
-
-	type alias ChampionshipRules
-	decoded := alias(defaults)
-	decoded.TieBreakOrder = nil
-	if err := json.Unmarshal(trimmed, &decoded); err != nil {
-		return err
-	}
-	if len(decoded.TieBreakOrder) == 0 {
-		decoded.TieBreakOrder = DefaultTieBreakOrder()
-	}
-	if decoded.KnockoutTieResolution == "" {
-		decoded.KnockoutTieResolution = KnockoutTieResolutionOvertimeThenShootout
-	}
-	*r = ChampionshipRules(decoded)
-	return nil
-}
-
-type ManualTieResolutions map[string]any
-
-func (m *ManualTieResolutions) UnmarshalJSON(data []byte) error {
-	return unmarshalMapOrEmptyArray((*map[string]any)(m), data)
-}
+type ManualTieResolutions = championships.ManualTieResolutions
 
 type AuditSnapshot map[string]any
 

@@ -1,5 +1,7 @@
 package championships
 
+import "fmt"
+
 // ChampionshipStatus represents the lifecycle state of a championship.
 type ChampionshipStatus string
 
@@ -319,4 +321,76 @@ func (c TieBreakCriterion) Label() string {
 		return "Sorteio manual"
 	}
 	return string(c)
+}
+
+// ParseChampionshipStatus parses a database or input string into ChampionshipStatus.
+func ParseChampionshipStatus(raw string) (ChampionshipStatus, error) {
+	v := ChampionshipStatus(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Status de campeonato inválido: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseGamePhase parses a database or input string into GamePhase.
+func ParseGamePhase(raw string) (GamePhase, error) {
+	v := GamePhase(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Fase de jogo inválida: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseGameStatus parses a database or input string into GameStatus.
+func ParseGameStatus(raw string) (GameStatus, error) {
+	v := GameStatus(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Status de jogo inválido: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseGameEventType parses a database or input string into GameEventType.
+func ParseGameEventType(raw string) (GameEventType, error) {
+	v := GameEventType(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Tipo de evento inválido: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParsePlayerPosition parses a database or input string into PlayerPosition.
+func ParsePlayerPosition(raw string) (PlayerPosition, error) {
+	v := PlayerPosition(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Posição de jogador inválida: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseTeamSide parses a database or input string into TeamSide.
+func ParseTeamSide(raw string) (TeamSide, error) {
+	v := TeamSide(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Lado da equipe inválido: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseKnockoutTieResolution parses a database or input string into KnockoutTieResolution.
+func ParseKnockoutTieResolution(raw string) (KnockoutTieResolution, error) {
+	v := KnockoutTieResolution(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Resolução de empate no mata-mata inválida: %q.", raw))
+	}
+	return v, nil
+}
+
+// ParseTieBreakCriterion parses a database or input string into TieBreakCriterion.
+func ParseTieBreakCriterion(raw string) (TieBreakCriterion, error) {
+	v := TieBreakCriterion(raw)
+	if !v.IsValid() {
+		return "", newError(KindInvalidEnum, fmt.Sprintf("Critério de desempate inválido: %q.", raw))
+	}
+	return v, nil
 }

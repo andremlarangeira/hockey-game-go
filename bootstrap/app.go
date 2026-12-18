@@ -19,6 +19,7 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 
+	"app/championships"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -104,6 +105,7 @@ func Options() laravel.Options {
 			m.Web.Append(web.MiddlewareFunc(attachRootViewData))
 		},
 		Errors: web.Errors{
+			Ignore:  ignoreError,
 			Render:  renderError,
 			Respond: finishError,
 		},
@@ -141,7 +143,32 @@ func attachRootViewData(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
+func ignoreError(err error) bool {
+	_, isChampErr := errors.AsType[*championships.Error](err)
+	return isChampErr
+}
+
 func renderError(r *web.Request, err error) *web.Response {
+	if champErr, ok := errors.AsType[*championships.Error](err); ok {
+		if r.ExpectsJSON() && r.Header.Get("X-Inertia") == "" {
+			res := web.JSON(map[string]any{
+				"message": champErr.Message,
+				"errors": map[string][]string{
+					"championship": {champErr.Message},
+				},
+			})
+			res.Status = http.StatusUnprocessableEntity
+			return res
+		}
+		if r.HasSession() {
+			r.Session().FlashErrors(r.Header.Get("X-Inertia-Error-Bag"), validation.Errors{
+				{Field: "championship", Messages: []string{champErr.Message}},
+			})
+			return web.Back()
+		}
+		return nil
+	}
+
 	if r.ExpectsJSON() {
 		if web.StatusOf(err) == http.StatusBadRequest {
 			var webErr *web.Error
@@ -175,7 +202,7 @@ func renderError(r *web.Request, err error) *web.Response {
 	switch {
 	case r.RouteIs("players.store", "players.update"):
 		field, label = "photo", "foto"
-	case r.RouteIs("team.update"):
+	case r.RouteIs("team.update", "championships.teams.store", "championships.teams.update", "championships.times.store", "championships.times.update"):
 		field, label = "logo", "escudo"
 	default:
 		return nil

@@ -3,8 +3,14 @@ package rules
 import (
 	"context"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"math"
 	"strings"
 	"time"
+
+	_ "golang.org/x/image/webp"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
@@ -32,6 +38,26 @@ const (
 	DrawMinPlayersMessage        = "Marque pelo menos 2 jogadores presentes para sortear."
 	InvalidJSONBodyMessage       = "O corpo da requisição não é um JSON válido."
 	InvalidDataMessage           = "Os dados informados são inválidos."
+
+	ChampionshipCreatedMessage          = "Campeonato criado com sucesso."
+	ChampionshipUpdatedMessage          = "Dados do campeonato atualizados."
+	ChampionshipRulesUpdatedMessage     = "Regras do campeonato atualizadas."
+	ChampionshipTeamCreatedMessage      = "Equipe inscrita no campeonato."
+	ChampionshipTeamUpdatedMessage      = "Equipe atualizada."
+	ChampionshipTeamDeletedMessage      = "Equipe removida do campeonato."
+	ChampionshipPlayerCreatedMessage    = "Jogador inscrito na equipe."
+	ChampionshipPlayerUpdatedMessage    = "Jogador atualizado."
+	ChampionshipPlayerDeletedMessage    = "Jogador removido da equipe."
+	ChampionshipGroupsDrawnMessage      = "Grupos sorteados e jogos gerados."
+	ChampionshipTieResolvedMessage      = "Desempate manual registrado na auditoria."
+	ChampionshipBracketGeneratedMessage = "Chave do mata-mata gerada com sucesso."
+	ChampionshipGameScheduledMessage    = "Agendamento da partida atualizado."
+	ChampionshipGameStartedMessage      = "Partida iniciada."
+	ChampionshipGoalRecordedMessage     = "Gol registrado na súmula."
+	ChampionshipShootoutRecordedMessage = "Cobrança de shootout registrada."
+	ChampionshipEventRemovedMessage     = "Evento removido da súmula."
+	ChampionshipGameFinishedMessage     = "Partida encerrada e classificação atualizada."
+	ChampionshipGameReopenedMessage     = "Partida reaberta para retificação."
 )
 
 func Required() rule.Check {
@@ -101,8 +127,10 @@ func ParseFlexibleDateTime(raw string) (time.Time, bool) {
 	layoutsUTC := []string{
 		"2006-01-02 15:04:05.999999999",
 		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
 		"2006-01-02T15:04:05.999999999",
 		"2006-01-02T15:04:05",
+		"2006-01-02T15:04",
 		"2006-01-02",
 	}
 	for _, layout := range layoutsUTC {
@@ -174,4 +202,78 @@ func Unique[T any](column ...string) model.UniqueRule[T] {
 
 func In[T rule.Scalar](values ...T) rule.Check {
 	return rule.In(values...).Message("O valor selecionado para :attribute é inválido.")
+}
+
+func Distinct() rule.Check {
+	return rule.Distinct.Message("O campo :attribute possui valores duplicados.")
+}
+
+func AfterOrEqual(other any) rule.Check {
+	return rule.AfterOrEqual(other).Message("O campo :attribute deve ser uma data igual ou posterior a :date.")
+}
+
+// ParseStrictBool accepts only true/false, numeric 0/1, or strings "0"/"1",
+// rejecting coerced words like "false", "true", "yes", "no", "on", "off".
+func ParseStrictBool(raw any) (bool, bool) {
+	switch v := raw.(type) {
+	case bool:
+		return v, true
+	case int:
+		if v == 0 || v == 1 {
+			return v == 1, true
+		}
+	case int64:
+		if v == 0 || v == 1 {
+			return v == 1, true
+		}
+	case float64:
+		if !math.IsNaN(v) && !math.IsInf(v, 0) && (v == 0 || v == 1) {
+			return v == 1, true
+		}
+	case string:
+		switch strings.TrimSpace(v) {
+		case "0":
+			return false, true
+		case "1":
+			return true, true
+		}
+	}
+	return false, false
+}
+
+// StrictBoolean rejects string booleans like "false", "true", "on", "yes", "no".
+func StrictBoolean() validation.Rule {
+	return rule.Func(func(_ context.Context, field validation.Field) error {
+		if _, ok := ParseStrictBool(field.Value); !ok {
+			return field.Fail("O campo :attribute deve ser verdadeiro ou falso.")
+		}
+		return nil
+	})
+}
+
+// ValidRasterImage decodes the uploaded image header with stdlib/webp decoders to confirm
+// it is genuinely a JPG, PNG, or WEBP raster image (beyond magic bytes or MIME sniffing).
+func ValidRasterImage() validation.Rule {
+	return rule.Func(func(_ context.Context, field validation.Field) error {
+		file, ok := field.File()
+		if !ok {
+			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
+		}
+		f, err := file.Open()
+		if err != nil {
+			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
+		}
+		defer f.Close()
+
+		_, format, err := image.DecodeConfig(f)
+		if err != nil {
+			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
+		}
+		switch format {
+		case "jpeg", "png", "webp":
+			return nil
+		default:
+			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
+		}
+	})
 }

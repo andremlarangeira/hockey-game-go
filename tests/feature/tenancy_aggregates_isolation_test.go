@@ -52,26 +52,33 @@ var tenancyCorePrimitives = map[string]string{
 }
 
 var tenancyAggregateIsolationRegistry = map[string]string{
-	"ReadPlayerCardAggregates":          "TestCrossTenantAggregate_PlayerStats",
-	"PaginatePlayerMatches":             "TestCrossTenantAggregate_PlayerStats",
-	"ReadPlayerTrendEntries":            "TestCrossTenantAggregate_PlayerStats",
-	"CountGoalsByMatchID":               "TestCrossTenantAggregate_PlayerStats",
-	"ReadTeamRankingAggregates":         "TestCrossTenantAggregate_PlayerStats",
-	"ReadTeamAttendanceAggregates":      "TestCrossTenantAggregate_PlayerStats",
-	"ReadAvailableYearTimestamps":       "TestCrossTenantAggregate_PlayerStats",
-	"InsertPlayerRelinks":               "TestCrossTenantAggregate_RelinkerAndBackfill",
-	"ReadPlayerRelinksForCurrentUser":   "TestCrossTenantAggregate_RelinkerAndBackfill",
-	"DeletePlayerRelinksForCurrentUser": "TestCrossTenantAggregate_RelinkerAndBackfill",
-	"InsertMatchPlayersOrIgnore":        "TestCrossTenantAggregate_RelinkerAndBackfill",
-	"ForEachTenant":                     "TestCrossTenantAggregate_ForEachTenant",
-	"EnableMatchPublicLink":             "TestCrossTenantAggregate_PublicLinks",
-	"RegenerateMatchPublicLink":         "TestCrossTenantAggregate_PublicLinks",
-	"DisableMatchPublicLink":            "TestCrossTenantAggregate_PublicLinks",
-	"EnablePlayerPublicLink":            "TestCrossTenantAggregate_PublicLinks",
-	"RegeneratePlayerPublicLink":        "TestCrossTenantAggregate_PublicLinks",
-	"DisablePlayerPublicLink":           "TestCrossTenantAggregate_PublicLinks",
-	"ResolvePublicMatch":                "TestCrossTenantAggregate_PublicLinks",
-	"ResolvePublicPlayer":               "TestCrossTenantAggregate_PublicLinks",
+	"ReadPlayerCardAggregates":             "TestCrossTenantAggregate_PlayerStats",
+	"PaginatePlayerMatches":                "TestCrossTenantAggregate_PlayerStats",
+	"ReadPlayerTrendEntries":               "TestCrossTenantAggregate_PlayerStats",
+	"CountGoalsByMatchID":                  "TestCrossTenantAggregate_PlayerStats",
+	"ReadTeamRankingAggregates":            "TestCrossTenantAggregate_PlayerStats",
+	"ReadTeamAttendanceAggregates":         "TestCrossTenantAggregate_PlayerStats",
+	"ReadAvailableYearTimestamps":          "TestCrossTenantAggregate_PlayerStats",
+	"InsertPlayerRelinks":                  "TestCrossTenantAggregate_RelinkerAndBackfill",
+	"ReadPlayerRelinksForCurrentUser":      "TestCrossTenantAggregate_RelinkerAndBackfill",
+	"DeletePlayerRelinksForCurrentUser":    "TestCrossTenantAggregate_RelinkerAndBackfill",
+	"InsertMatchPlayersOrIgnore":           "TestCrossTenantAggregate_RelinkerAndBackfill",
+	"ForEachTenant":                        "TestCrossTenantAggregate_ForEachTenant",
+	"EnableMatchPublicLink":                "TestCrossTenantAggregate_PublicLinks",
+	"RegenerateMatchPublicLink":            "TestCrossTenantAggregate_PublicLinks",
+	"DisableMatchPublicLink":               "TestCrossTenantAggregate_PublicLinks",
+	"EnablePlayerPublicLink":               "TestCrossTenantAggregate_PublicLinks",
+	"RegeneratePlayerPublicLink":           "TestCrossTenantAggregate_PublicLinks",
+	"DisablePlayerPublicLink":              "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicMatch":                   "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicPlayer":                  "TestCrossTenantAggregate_PublicLinks",
+	"LockChampionship":                     "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipTeam":                 "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipTeams":                "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipPlayer":               "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipGame":                 "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipGames":                "TestCrossTenantAggregate_ChampionshipLocks",
+	"LockChampionshipGameEventWithTrashed": "TestCrossTenantAggregate_ChampionshipLocks",
 }
 
 func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
@@ -812,6 +819,125 @@ func TestCrossTenantAggregate_PublicLinks(t *testing.T) {
 	}
 	if _, err := tenancy.ResolvePublicPlayer(guestCtx, playerTok2); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
 		t.Fatalf("disabled player token still resolved: err=%v", err)
+	}
+}
+
+func TestCrossTenantAggregate_ChampionshipLocks(t *testing.T) {
+	client := tests.New(t)
+	tenantA := client.Create(factories.User)
+	tenantB := client.Create(factories.User)
+	ctxA := client.ActingAs(&tenantA).Context()
+	ctxB := client.ActingAs(&tenantB).Context()
+	guestCtx := client.Context()
+
+	champA := client.Create(factories.Championship.For("user", tenantA))
+	teamA := client.Create(factories.ChampionshipTeam.For("championship", champA), func(tm *models.ChampionshipTeam) { tm.UserID = tenantA.ID })
+	playerA := client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+		p.UserID = tenantA.ID
+		p.ChampionshipID = champA.ID
+	})
+	gameA := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) {
+		g.UserID = tenantA.ID
+		g.SlotKey = "G-A-L1-1-2"
+	})
+	eventA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+		e.UserID = tenantA.ID
+		e.ChampionshipID = champA.ID
+	})
+
+	champB := client.Create(factories.Championship.For("user", tenantB))
+	teamB := client.Create(factories.ChampionshipTeam.For("championship", champB), func(tm *models.ChampionshipTeam) { tm.UserID = tenantB.ID })
+	playerB := client.Create(factories.ChampionshipPlayer.For("team", teamB), func(p *models.ChampionshipPlayer) {
+		p.UserID = tenantB.ID
+		p.ChampionshipID = champB.ID
+	})
+	gameB := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) {
+		g.UserID = tenantB.ID
+		g.SlotKey = "G-B-L1-3-4"
+	})
+	eventB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+		e.UserID = tenantB.ID
+		e.ChampionshipID = champB.ID
+	})
+	if affected, err := tenancy.SoftDelete[models.ChampionshipGameEvent](ctxA, eventA.ID); err != nil || affected != 1 {
+		t.Fatalf("soft delete eventA: affected=%d err=%v", affected, err)
+	}
+	if affected, err := tenancy.SoftDelete[models.ChampionshipGameEvent](ctxB, eventB.ID); err != nil || affected != 1 {
+		t.Fatalf("soft delete eventB: affected=%d err=%v", affected, err)
+	}
+
+	// Unauthenticated context must fail with auth.ErrUnauthenticated.
+	if _, err := tenancy.LockChampionship(guestCtx, champA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionship err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipTeam(guestCtx, champA.ID, teamA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipTeam err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipTeams(guestCtx, champA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipTeams err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipPlayer(guestCtx, champA.ID, playerA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipPlayer err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipGame(guestCtx, champA.ID, gameA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipGame err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipGames(guestCtx, champA.ID, nil); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipGames err=%v", err)
+	}
+	if _, err := tenancy.LockChampionshipGameEventWithTrashed(guestCtx, champA.ID, gameA.ID, eventA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest LockChampionshipGameEventWithTrashed err=%v", err)
+	}
+
+	// Cross-tenant reads under ctxA must fail or return empty.
+	if _, err := tenancy.LockChampionship(ctxA, champB.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant LockChampionship err=%v, want not found", err)
+	}
+	if _, err := tenancy.LockChampionshipTeam(ctxA, champB.ID, teamB.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant LockChampionshipTeam err=%v, want not found", err)
+	}
+	if _, err := tenancy.LockChampionshipTeam(ctxA, champA.ID, teamB.ID); !db.IsNotFound(err) {
+		t.Fatalf("mixed-tenant LockChampionshipTeam err=%v, want not found", err)
+	}
+	if teamsB, err := tenancy.LockChampionshipTeams(ctxA, champB.ID); err != nil || len(teamsB) != 0 {
+		t.Fatalf("cross-tenant LockChampionshipTeams got %d err=%v, want 0", len(teamsB), err)
+	}
+	if _, err := tenancy.LockChampionshipPlayer(ctxA, champB.ID, playerB.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant LockChampionshipPlayer err=%v, want not found", err)
+	}
+	if _, err := tenancy.LockChampionshipGame(ctxA, champB.ID, gameB.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant LockChampionshipGame err=%v, want not found", err)
+	}
+	if gamesB, err := tenancy.LockChampionshipGames(ctxA, champB.ID, func(q *tenancy.Filter[models.ChampionshipGame]) *tenancy.Filter[models.ChampionshipGame] {
+		return q.OrWhereEq("slot_key", gameB.SlotKey)
+	}); err != nil || len(gamesB) != 0 {
+		t.Fatalf("cross-tenant LockChampionshipGames OrWhereEq leaked %d games err=%v", len(gamesB), err)
+	}
+	if _, err := tenancy.LockChampionshipGameEventWithTrashed(ctxA, champB.ID, gameB.ID, eventB.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant LockChampionshipGameEventWithTrashed err=%v, want not found", err)
+	}
+
+	// Owner reads succeed (including soft-deleted event).
+	if got, err := tenancy.LockChampionship(ctxA, champA.ID); err != nil || got.ID != champA.ID {
+		t.Fatalf("owner LockChampionship: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipTeam(ctxA, champA.ID, teamA.ID); err != nil || got.ID != teamA.ID {
+		t.Fatalf("owner LockChampionshipTeam: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipTeams(ctxA, champA.ID); err != nil || len(got) != 1 || got[0].ID != teamA.ID {
+		t.Fatalf("owner LockChampionshipTeams: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipPlayer(ctxA, champA.ID, playerA.ID); err != nil || got.ID != playerA.ID {
+		t.Fatalf("owner LockChampionshipPlayer: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipGame(ctxA, champA.ID, gameA.ID); err != nil || got.ID != gameA.ID {
+		t.Fatalf("owner LockChampionshipGame: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipGames(ctxA, champA.ID, nil); err != nil || len(got) != 1 || got[0].ID != gameA.ID {
+		t.Fatalf("owner LockChampionshipGames: got=%+v err=%v", got, err)
+	}
+	if got, err := tenancy.LockChampionshipGameEventWithTrashed(ctxA, champA.ID, gameA.ID, eventA.ID); err != nil || got.ID != eventA.ID || got.DeletedAt == nil {
+		t.Fatalf("owner LockChampionshipGameEventWithTrashed: got=%+v err=%v", got, err)
 	}
 }
 

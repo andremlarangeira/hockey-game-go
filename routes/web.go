@@ -9,6 +9,11 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/championshipgames"
+	"app/handlers/championshipplayers"
+	"app/handlers/championships"
+	"app/handlers/championshipstages"
+	"app/handlers/championshipteams"
 	"app/handlers/draw"
 	"app/handlers/matches"
 	"app/handlers/matchpubliclinks"
@@ -123,6 +128,80 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		}).Name("profile.edit")
 		route.Get("/settings/security", security.Edit).Name("security.edit")
 		route.Put("/settings/password", security.Update).Name("user-password.update")
+
+		// Campeonatos (Fase 10 — CRUD, regras, equipes/logos, elenco, sorteio, desempate, mata-mata e mutações de jogo).
+		// Ficam para a Fase 11: GET /campeonatos/{championship}/jogos/{game}, link-publico* e /p/campeonatos*.
+		route.Get("/campeonatos", championships.Index).Name("championships.index")
+		route.Post("/campeonatos", championships.Store).Name("championships.store")
+		route.Get("/campeonatos/{championship}", championships.Show).
+			Where("championship", routing.Number).Name("championships.show")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}", championships.Update).
+			Where("championship", routing.Number).Name("championships.update")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/regras", championships.UpdateRules).
+			Where("championship", routing.Number).Name("championships.rules.update")
+		route.Get("/campeonatos/{championship}/resumo", championships.Summary).
+			Where("championship", routing.Number).Name("championships.summary")
+
+		// Escudos de equipe aceitam até 4096 KB na validação; 6 MiB de Body/Uploads acomoda overhead multipart e campos,
+		// e qualquer 413 acima disso é convertido em erro pt-BR no campo logo em bootstrap/app.go.
+		route.Post("/campeonatos/{championship}/equipes", championshipteams.Store).
+			Where("championship", routing.Number).Limits(uploadRouteLimits).Name("championships.teams.store")
+		route.Match([]string{http.MethodPut, http.MethodPatch, http.MethodPost}, "/campeonatos/{championship}/equipes/{team}", championshipteams.Update).
+			Where("championship", routing.Number).Where("team", routing.Number).Limits(uploadRouteLimits).Name("championships.teams.update")
+		route.Delete("/campeonatos/{championship}/equipes/{team}", championshipteams.Destroy).
+			Where("championship", routing.Number).Where("team", routing.Number).Name("championships.teams.destroy")
+
+		route.Post("/campeonatos/{championship}/times", championshipteams.Store).
+			Where("championship", routing.Number).Limits(uploadRouteLimits).Name("championships.times.store")
+		route.Match([]string{http.MethodPut, http.MethodPatch, http.MethodPost}, "/campeonatos/{championship}/times/{team}", championshipteams.Update).
+			Where("championship", routing.Number).Where("team", routing.Number).Limits(uploadRouteLimits).Name("championships.times.update")
+		route.Delete("/campeonatos/{championship}/times/{team}", championshipteams.Destroy).
+			Where("championship", routing.Number).Where("team", routing.Number).Name("championships.times.destroy")
+
+		route.Post("/campeonatos/{championship}/equipes/{team}/jogadores", championshipplayers.Store).
+			Where("championship", routing.Number).Where("team", routing.Number).Name("championships.players.store")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/equipes/{team}/jogadores/{player}", championshipplayers.Update).
+			Where("championship", routing.Number).Where("team", routing.Number).Where("player", routing.Number).Name("championships.players.update")
+		route.Delete("/campeonatos/{championship}/equipes/{team}/jogadores/{player}", championshipplayers.Destroy).
+			Where("championship", routing.Number).Where("team", routing.Number).Where("player", routing.Number).Name("championships.players.destroy")
+
+		route.Post("/campeonatos/{championship}/times/{team}/jogadores", championshipplayers.Store).
+			Where("championship", routing.Number).Where("team", routing.Number).Name("championships.times.players.store")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/times/{team}/jogadores/{player}", championshipplayers.Update).
+			Where("championship", routing.Number).Where("team", routing.Number).Where("player", routing.Number).Name("championships.times.players.update")
+		route.Delete("/campeonatos/{championship}/times/{team}/jogadores/{player}", championshipplayers.Destroy).
+			Where("championship", routing.Number).Where("team", routing.Number).Where("player", routing.Number).Name("championships.times.players.destroy")
+
+		route.Post("/campeonatos/{championship}/sorteio", championshipstages.Draw).
+			Where("championship", routing.Number).Name("championships.draw")
+		route.Post("/campeonatos/{championship}/sorteio-grupos", championshipstages.Draw).
+			Where("championship", routing.Number).Name("championships.groups.draw")
+		route.Post("/campeonatos/{championship}/desempate", championshipstages.ResolveTie).
+			Where("championship", routing.Number).Name("championships.resolve-tie")
+		route.Post("/campeonatos/{championship}/desempate-manual", championshipstages.ResolveTie).
+			Where("championship", routing.Number).Name("championships.groups.resolve-tie")
+		route.Post("/campeonatos/{championship}/gerar-mata-mata", championshipstages.GenerateBracket).
+			Where("championship", routing.Number).Name("championships.bracket.generate")
+
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/jogos/{game}/agendamento", championshipgames.Schedule).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.schedule")
+		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/jogos/{game}", championshipgames.Schedule).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.update")
+		route.Post("/campeonatos/{championship}/jogos/{game}/iniciar", championshipgames.Start).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.start")
+		route.Post("/campeonatos/{championship}/jogos/{game}/gols", championshipgames.RecordGoal).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.goals.store")
+		route.Post("/campeonatos/{championship}/jogos/{game}/penaltis", championshipgames.RecordShootout).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.shootouts.store")
+		route.Post("/campeonatos/{championship}/jogos/{game}/shootout", championshipgames.RecordShootout).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.shootout.store")
+		// {event} aceita tanto ID numérico quanto client_uuid (paridade com resolveChildRouteBinding).
+		route.Delete("/campeonatos/{championship}/jogos/{game}/eventos/{event}", championshipgames.RemoveEvent).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.events.destroy")
+		route.Post("/campeonatos/{championship}/jogos/{game}/finalizar", championshipgames.Finish).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.finish")
+		route.Post("/campeonatos/{championship}/jogos/{game}/reabrir", championshipgames.Reopen).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.reopen")
 	})
 
 	route.Middleware(web.MiddlewareFunc(throttlePublicByIP)).Group(func(route *routing.Router) {
