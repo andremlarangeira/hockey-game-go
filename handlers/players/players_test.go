@@ -33,11 +33,11 @@ func TestSyncPresenceRollsBackTransactionOnMidBatchFailure(t *testing.T) {
 	)
 
 	team := client.Create(factories.User)
-	p1 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p1 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 		p.Present = true
 	})
-	p2 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p2 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.JerseyNumber = 20
 		p.Present = true
 	})

@@ -857,17 +857,18 @@ func TestChampionshipHttpConvertsDomainErrorsTo302Never500(t *testing.T) {
 		AssertRedirectBackWithErrors("championship")
 
 	// Finish all group games (Group A tied 0x0 to exercise manual tie resolution via HTTP, Group B won 1x0 by home)
+	champURL := fmt.Sprintf("/campeonatos/%d", champ.ID)
 	for _, gg := range groupGames {
-		client.ActingAs(&user).PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/iniciar", champ.ID, gg.ID), map[string]any{}).AssertRedirect(fmt.Sprintf("/campeonatos/%d", champ.ID))
+		client.ActingAs(&user).From(champURL).PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/iniciar", champ.ID, gg.ID), map[string]any{}).AssertRedirect(champURL)
 		if gg.GroupCode != nil && *gg.GroupCode == "B" {
 			homePlayer := players[*gg.HomeTeamID]
-			client.ActingAs(&user).WithHeader("X-Inertia", "true").PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/gols", champ.ID, gg.ID), map[string]any{
+			client.ActingAs(&user).From(champURL).WithHeader("X-Inertia", "true").PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/gols", champ.ID, gg.ID), map[string]any{
 				"side":      "home",
 				"scorer_id": homePlayer.ID,
 				"period":    1,
-			}).AssertRedirect(fmt.Sprintf("/campeonatos/%d", champ.ID))
+			}).AssertRedirect(champURL)
 		}
-		client.ActingAs(&user).WithHeader("X-Inertia", "true").PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/finalizar", champ.ID, gg.ID), map[string]any{}).AssertRedirect(fmt.Sprintf("/campeonatos/%d", champ.ID))
+		client.ActingAs(&user).From(champURL).WithHeader("X-Inertia", "true").PostJSON(fmt.Sprintf("/campeonatos/%d/jogos/%d/finalizar", champ.ID, gg.ID), map[string]any{}).AssertRedirect(champURL)
 	}
 
 	// Generating bracket while Group A has an unresolved tie across the qualification line returns validation error
@@ -921,11 +922,11 @@ func TestChampionshipHttpConvertsDomainErrorsTo302Never500(t *testing.T) {
 func TestChampionshipHttpKeepsCasualPickupRoutesIntact(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", user), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(user, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro Pelada"
 		p.JerseyNumber = 9
 	})
-	mate := client.Create(factories.Player.For("user", user), func(p *models.Player) {
+	mate := client.Create(factories.Player.For(user, "user"), func(p *models.Player) {
 		p.Name = "Colega Pelada"
 		p.JerseyNumber = 14
 	})
@@ -1525,6 +1526,10 @@ func TestChampionshipHttpEveryRouteIsolatedCrossTenant(t *testing.T) {
 		{http.MethodPut, fmt.Sprintf("/campeonatos/%d/regras", champ.ID), map[string]any{"period_minutes": 99}},
 		{http.MethodPatch, fmt.Sprintf("/campeonatos/%d/regras", champ.ID), map[string]any{"period_minutes": 99}},
 		{http.MethodGet, fmt.Sprintf("/campeonatos/%d/resumo", champ.ID), nil},
+		{http.MethodPost, fmt.Sprintf("/campeonatos/%d/link-publico", champ.ID), nil},
+		{http.MethodPost, fmt.Sprintf("/campeonatos/%d/link-publico/regenerar", champ.ID), nil},
+		{http.MethodDelete, fmt.Sprintf("/campeonatos/%d/link-publico", champ.ID), nil},
+		{http.MethodGet, fmt.Sprintf("/campeonatos/%d/jogos/%d", champ.ID, game.ID), nil},
 		{http.MethodPost, fmt.Sprintf("/campeonatos/%d/equipes", champ.ID), map[string]any{"name": "HackTeam"}},
 		{http.MethodPost, fmt.Sprintf("/campeonatos/%d/times", champ.ID), map[string]any{"name": "HackTeam"}},
 		{http.MethodPut, fmt.Sprintf("/campeonatos/%d/equipes/%d", champ.ID, t1.ID), map[string]any{"name": "HackTeam"}},

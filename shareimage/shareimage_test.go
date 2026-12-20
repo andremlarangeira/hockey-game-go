@@ -628,3 +628,146 @@ func TestEmbeddedFontLicensesPresent(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderChampionshipAndGameLayoutPixelsStripesAndFallback(t *testing.T) {
+	champRaw, err := RenderChampionship(ChampionshipData{
+		Name:           "Copa Paulista de Hóquei",
+		City:           "São Paulo",
+		Venue:          "Ginásio Central",
+		StatusLabel:    "Fase de grupos",
+		PrimaryColor:   "#0f766e",
+		SecondaryColor: "#eab308",
+		TeamsCount:     8,
+		TotalGames:     12,
+		FinishedGames:  6,
+		TotalGoals:     34,
+		ChampionName:   "",
+		HasLiveGame:    true,
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionship failed: %v", err)
+	}
+	champImg := decodePNGForTest(t, champRaw)
+	primaryCol := ParseHexColor("#0f766e", DefaultPrimaryHex)
+	secondaryCol := ParseHexColor("#eab308", DefaultSecondaryHex)
+	assertRectSolidColor(t, champImg, image.Rect(0, 0, 140, Height), primaryCol, "championship left stripe")
+	assertRectSolidColor(t, champImg, image.Rect(1060, 0, Width, Height), secondaryCol, "championship right stripe")
+	assertPixelColor(t, champImg, 600, 10, ColorNavy, "championship top navy")
+	assertPixelColor(t, champImg, 210, 100, ColorCardBg, "championship card bg")
+	assertPixelColor(t, champImg, 600, 55, primaryCol, "championship top bar")
+	assertPixelColor(t, champImg, 600, 575, secondaryCol, "championship bottom bar")
+
+	// Completed championship with champion produces distinct PNG bytes.
+	champDoneRaw, err := RenderChampionship(ChampionshipData{
+		Name:           "Copa Paulista de Hóquei",
+		City:           "São Paulo",
+		Venue:          "Ginásio Central",
+		StatusLabel:    "Finalizado",
+		PrimaryColor:   "#0f766e",
+		SecondaryColor: "#eab308",
+		TeamsCount:     8,
+		TotalGames:     16,
+		FinishedGames:  16,
+		TotalGoals:     50,
+		ChampionName:   "Lobos HC",
+		HasLiveGame:    false,
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionship done failed: %v", err)
+	}
+	if bytes.Equal(champRaw, champDoneRaw) {
+		t.Fatal("expected completed championship card to differ from live card")
+	}
+
+	// Adversarial long text must never invade side stripes.
+	longText := strings.Repeat("W", 120) + " 🏒 \u202e" + strings.Repeat("\u0301", 200)
+	hostileChampRaw, err := RenderChampionship(ChampionshipData{
+		Name:           longText,
+		City:           longText,
+		Venue:          longText,
+		StatusLabel:    longText,
+		PrimaryColor:   "invalid-color",
+		SecondaryColor: "not-hex",
+		TeamsCount:     64,
+		TotalGames:     200,
+		FinishedGames:  150,
+		TotalGoals:     999,
+		ChampionName:   longText,
+		HasLiveGame:    true,
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionship hostile failed: %v", err)
+	}
+	hostileChampImg := decodePNGForTest(t, hostileChampRaw)
+	assertRectSolidColor(t, hostileChampImg, image.Rect(0, 0, 140, Height), ParseHexColor(DefaultPrimaryHex, DefaultPrimaryHex), "fallback championship left stripe")
+	assertRectSolidColor(t, hostileChampImg, image.Rect(1060, 0, Width, Height), ParseHexColor(DefaultSecondaryHex, DefaultSecondaryHex), "fallback championship right stripe")
+
+	// Championship game card: side stripes, shootout/OT, scorers cap at 3, hostile text safe.
+	homeCol := ParseHexColor("#1d4ed8", DefaultPrimaryHex)
+	awayCol := ParseHexColor("#b91c1c", DefaultSecondaryHex)
+	gameRaw, err := RenderChampionshipGame(ChampionshipGameData{
+		ChampionshipName:  longText,
+		PhaseLabel:        "Semifinal",
+		GroupCode:         "A",
+		StatusLabel:       "Encerrado",
+		HomeName:          longText,
+		HomeColor:         "#1d4ed8",
+		HomeScore:         3,
+		AwayName:          longText,
+		AwayColor:         "#b91c1c",
+		AwayScore:         3,
+		WentToOvertime:    true,
+		WentToShootout:    true,
+		HomeShootoutScore: 2,
+		AwayShootoutScore: 1,
+		DateLabel:         "18/12/2026 20:00",
+		Scorers:           []string{"Alpha", "Beta", "Gamma", "DeltaIgnored"},
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionshipGame failed: %v", err)
+	}
+	gameImg := decodePNGForTest(t, gameRaw)
+	assertRectSolidColor(t, gameImg, image.Rect(0, 0, 180, Height), homeCol, "game left stripe")
+	assertRectSolidColor(t, gameImg, image.Rect(1020, 0, Width, Height), awayCol, "game right stripe")
+	assertPixelColor(t, gameImg, 600, 10, ColorNavy, "game navy bg")
+
+	// 4th scorer must be ignored (MaxMatchScorers = 3).
+	gameThreeRaw, err := RenderChampionshipGame(ChampionshipGameData{
+		ChampionshipName:  longText,
+		PhaseLabel:        "Semifinal",
+		GroupCode:         "A",
+		StatusLabel:       "Encerrado",
+		HomeName:          longText,
+		HomeColor:         "#1d4ed8",
+		HomeScore:         3,
+		AwayName:          longText,
+		AwayColor:         "#b91c1c",
+		AwayScore:         3,
+		WentToOvertime:    true,
+		WentToShootout:    true,
+		HomeShootoutScore: 2,
+		AwayShootoutScore: 1,
+		DateLabel:         "18/12/2026 20:00",
+		Scorers:           []string{"Alpha", "Beta", "Gamma"},
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionshipGame 3 scorers failed: %v", err)
+	}
+	if !bytes.Equal(gameRaw, gameThreeRaw) {
+		t.Fatal("expected RenderChampionshipGame to cap scorers at MaxMatchScorers (3)")
+	}
+
+	// BYE game renders cleanly with fallback colors.
+	byeRaw, err := RenderChampionshipGame(ChampionshipGameData{
+		ChampionshipName: "Copa",
+		PhaseLabel:       "Quartas de final",
+		HomeName:         "Lobos",
+		IsBye:            true,
+	})
+	if err != nil {
+		t.Fatalf("RenderChampionshipGame BYE failed: %v", err)
+	}
+	byeImg := decodePNGForTest(t, byeRaw)
+	assertRectSolidColor(t, byeImg, image.Rect(0, 0, 180, Height), ParseHexColor(DefaultPrimaryHex, DefaultPrimaryHex), "bye fallback left stripe")
+	assertRectSolidColor(t, byeImg, image.Rect(1020, 0, Width, Height), ParseHexColor(DefaultSecondaryHex, DefaultSecondaryHex), "bye fallback right stripe")
+}

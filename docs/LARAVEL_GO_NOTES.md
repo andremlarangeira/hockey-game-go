@@ -122,14 +122,16 @@ npm run test:inertia-page
 
 ---
 
-## Armadilhas Descobertas e Lacunas das Docs (`go.laravel.com v0.2.0`)
+## Armadilhas Descobertas e Lacunas das Docs (`go.laravel.com v0.4.0`)
 
 1. **`laravel` no `PATH` é o Lerd:**
    - `which laravel` aponta para o Lerd. Usar sempre `~/.laravel/bin/laravel` para `new`, `dev`, `migrate`, `route:list`, etc.
 
-2. **Versão oficial do framework (`go.laravel.com v0.2.0`):**
+2. **Versão oficial do framework (`go.laravel.com v0.4.0`):**
    - `routes/channels.go` usa assinatura tipada `func(_ *web.Request, _ *models.User) (bool, error)` e policies (`auth.Ability` / `auth.GuestAbility`) recebem `context.Context` como 1º parâmetro (`upgrade.md`).
-   - NÃO configurar `m.Proxies` (`TRUSTED_PROXIES="*"` na `v0.2.0` confia apenas no peer imediato; o Cloud já confia nos proxies da plataforma).
+   - `models.User` implementa `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken` com value receivers, exigido a partir da `v0.3.0`).
+   - Métodos de fábrica/relacionamento movem o nome da relação para o último argumento (ex.: `.For(target, "user")` na `v0.4.0`).
+   - NÃO configurar `m.Proxies` (`TRUSTED_PROXIES="*"` confia apenas no peer imediato; o Cloud já confia nos proxies da plataforma).
 
 3. **Vite em `127.0.0.1` (evitar tela branca por `[::1]`):**
    - `server.host: '127.0.0.1'` e `server.hmr.host: '127.0.0.1'` em `vite.config.ts`.
@@ -145,14 +147,14 @@ npm run test:inertia-page
 6. **Assinatura de `rate.Hit` vs `rate.Check`/`rate.Attempt` (LACUNA nas docs):**
    - `rate.Check` e `rate.Attempt` retornam `(rate.Quota, error)`, enquanto `rate.Hit(ctx, key, limit)` retorna apenas `error` (`rate/rate.go`).
 
-7. **CSRF + `webtest` + `419` em Inertia:**
-   - `ValidateCSRFToken` libera requisições com `Sec-Fetch-Site: same-origin` sem token e valida `_token` / `X-CSRF-TOKEN` / `X-XSRF-TOKEN` nos demais casos (`middleware/csrf.go`).
+7. **CSRF + `webtest` + `403` (`X-CSRF-Error: token-mismatch`) em Inertia:**
+   - `ValidateCSRFToken` libera requisições com `Sec-Fetch-Site: same-origin` sem token e valida `_token` / `X-CSRF-TOKEN` / `X-XSRF-TOKEN` nos demais casos (`middleware/csrf.go`), rejeitando falhas com `403 Forbidden`, `middleware.ErrCSRFTokenMismatch` e header `X-CSRF-Error: token-mismatch` (substituindo o antigo `419` desde a `v0.3.0`).
    - `webtest.New` envia `Sec-Fetch-Site: same-origin` por padrão; testes de rejeição CSRF precisam sobrescrever `WithHeader("Sec-Fetch-Site", "")` ou `"cross-site"`.
-   - `Errors: web.Errors{Respond: finishError}` redireciona visitas `X-Inertia` que receberiam `419` com `303 See Other` + flash `status` (`inertia.md#expired-pages`).
+   - `Errors: web.Errors{Respond: finishError}` redireciona visitas `X-Inertia` com `errors.Is(err, middleware.ErrCSRFTokenMismatch)` usando `303 See Other` + flash `status` (`inertia.md#expired-pages`), sem capturar outros `403` de autorização.
 
-8. **Sem i18n/locale nem global scope nas docs (`go.laravel.com v0.2.0`):**
+8. **Sem i18n/locale nem global scope nas docs (`go.laravel.com v0.4.0`):**
    - Não há sistema de tradução global para mensagens de validação (`rules/messages.go` resolve manualmente) nem global scope em `model` (`app/tenancy` + AST test resolvem).
-   - `2FA` e `passkeys` não existem nas docs da `v0.2.0` e não entram no port.
+   - `2FA` e `passkeys` não existem nas docs da `v0.4.0` e não entram no port.
 
 9. **Ajustes no frontend legado:**
    - `resources/js/layouts/auth/AuthSimpleLayout.vue` adaptado na Fase 0 (`href="/"` e `/logo.png`).
@@ -217,10 +219,10 @@ npm run test:inertia-page
    - **D5 (`laraveltest.Env`):** `tests.New` (e os helpers de isolamento) definem por padrão `APP_NAME="Hockey Game"`, `PUBLIC_DISK_ROOT=""`, `DEMO_SEED_ALLOW=""` e `DEMO_SEED_PASSWORD=""`, e os testes de produção/seed/demo/registro explicitam essas chaves para rodar sem `.env` local e imunes a variáveis exportadas no shell.
    - **D7 (400 / 422 pt-BR):** Em `bootstrap/app.go` (`renderError`), requisições `ExpectsJSON()` com corpo JSON inválido (`400`, `"The request body is not valid JSON."` / `"The request body must be valid JSON."`) retornam `rules.InvalidJSONBodyMessage` em pt-BR, e `*web.InputError` (`422`) formata `message` em pt-BR com `(e mais 1 erro)` / `(e mais N erros)`. No frontend (`resources/js/lib/matchQueue.ts`), `extractHttpError` também traduz `"The request body is not valid JSON."` (e variantes) e sufixos `(and N more error(s))` para pt-BR, evitando vazamento de inglês caso alguma resposta venha do renderer padrão.
 
-4. **`handlers/draw`, sessão e CSRF/419/429 no frontend:**
+4. **`handlers/draw`, sessão e CSRF (`403`)/`429` no frontend:**
    - `GET /sorteio` (`draw.Index`) e `POST /sorteio` (`draw.Store`) leem apenas jogadores ativos (`archived_at IS NULL`) e `present = true` do tenant via `tenancy.Query`, ordenados por `name`.
    - `draw.Store` valida `mode` (`required`, `in:players,teams`) e `size` (`required`, `between:1,30`) com mensagens pt-BR (`rules.In`, `rules.BetweenInt`), devolve `422` em `errors.size` para `draw.InvalidArgumentError`, e grava `draw_mode`/`draw_size` na sessão apenas em caso de sucesso (`r.Session().Value[T]` / `r.Session().Put`).
-   - No frontend (`resources/js/pages/draw/Index.vue`), o `fetch('/sorteio')` envia `credentials: 'same-origin'` e prioriza o cookie `XSRF-TOKEN` em `X-XSRF-TOKEN` (com fallback para `<meta name="csrf-token">` em `X-CSRF-TOKEN`), evitando token desatualizado na meta tag após navegação SPA de login. Respostas `419`, `429`, `400` e `422` são mapeadas para mensagens pt-BR reutilizando `extractHttpError` de `resources/js/lib/matchQueue.ts`.
+   - No frontend (`resources/js/pages/draw/Index.vue`), o `fetch('/sorteio')` envia `credentials: 'same-origin'` e prioriza o cookie `XSRF-TOKEN` em `X-XSRF-TOKEN` (com fallback para `<meta name="csrf-token">` em `X-CSRF-TOKEN`), evitando token desatualizado na meta tag após navegação SPA de login. Respostas `403` de CSRF (identificadas por `X-CSRF-Error: token-mismatch` ou mensagem CSRF, distintas de `403` de autorização), `429`, `400` e `422` são mapeadas para mensagens pt-BR reutilizando `extractHttpError` e `isCsrfTokenMismatch` de `resources/js/lib/matchQueue.ts`.
 
 ---
 
@@ -416,3 +418,19 @@ npm run test:inertia-page
    - [`routes/web.go`](file:///home/andre/Documents/laravel/hockey-game-go/routes/web.go) registra as rotas canônicas e os aliases usados pelo frontend (`/times`, `/sorteio-grupos`, `/desempate-manual`, `/jogos/{game}`, `/shootout`), com `PATCH` multipart real sem `_method` em equipes.
    - [`tests/Browser/championships.mjs`](file:///home/andre/Documents/laravel/hockey-game-go/tests/Browser/championships.mjs) cobre o fluxo completo no navegador real e está integrado ao [`scripts/e2e.sh`](file:///home/andre/Documents/laravel/hockey-game-go/scripts/e2e.sh) (`5/5`).
    - Evidências completas, mapa de rotas, testes anti-mutante (`B01`–`B12`, `E01`–`E03`) e mapa PHP → Go em [`docs/FASE10_TESTES.md`](file:///home/andre/Documents/laravel/hockey-game-go/docs/FASE10_TESTES.md).
+
+---
+
+## Regras e Convenções da Fase 11 (Placar ao Vivo, Links Públicos e Imagens OG de Campeonato)
+
+1. **Placar ao vivo (`championships/GameLive`):**
+   - `GET /campeonatos/{championship}/jogos/{game}` (`championships.games.live`) em `handlers/championshipgames/games.go` (`ShowLive`) e `handlers/championships/presenter.go` (`LiveGameProps`), servindo todas as props esperadas por `resources/js/pages/championships/GameLive.vue` com escopo estrito por tenant e campeonato.
+2. **Links públicos de campeonato e páginas públicas:**
+   - `tenancy/public_links.go` estendido com `EnableChampionshipPublicLink`, `RegenerateChampionshipPublicLink`, `DisableChampionshipPublicLink`, `ResolvePublicChampionship` e `ResolvePublicChampionshipGame` (todas registradas em `tenancyAggregateIsolationRegistry`), mantendo token 40 chars `[A-Za-z0-9]` cifrado + hash SHA-256 e portão SQL único sem decifrar `public_token_enc` em requests públicos.
+   - `services/championships/public_link.go` registra logs de auditoria (`public_link_enabled`, `public_link_regenerated`, `public_link_disabled`) dentro da transação com `LockChampionship` sem expor o token.
+   - `handlers/championshippubliclinks/` e `handlers/publicchampionships/` entregam o ciclo de vida autenticado (Inertia + JSON), as telas públicas `/p/campeonatos/{token}` e `/p/campeonatos/{token}/jogos/{game}` (headers de privacidade, partial reload `only`, OG via `head.Merge` + `support.AppRouteURL` fail-closed, `throttlePublicByIP` 120/min) e as imagens OG no grupo `Bare` (`routes.PublicImages` sem sessão/CSRF/`Set-Cookie`) usando `shareimage.Renderer` (ETag/304, LRU, semáforo e `503` sob saturação).
+3. **Ajustes da revisão da Fase 10:**
+   - `docs/FASE10_TESTES.md` migrado para caminhos relativos (0 links absolutos).
+   - `services/championships/stages.go` (`SummaryFromLoaded`, `SummaryFromModels`) elimina releituras duplicadas de campeonato/equipes/jogadores/jogos em `ShowProps`, `SummaryProps` e `publicchampionships`.
+   - `rules.ValidRasterImage()` e `validateRasterLogo` aplicam teto de dimensões `4096×4096` pixels via `image.DecodeConfig`.
+   - Evidências completas em `docs/FASE11_TESTES.md`.

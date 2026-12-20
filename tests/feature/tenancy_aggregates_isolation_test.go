@@ -70,8 +70,13 @@ var tenancyAggregateIsolationRegistry = map[string]string{
 	"EnablePlayerPublicLink":               "TestCrossTenantAggregate_PublicLinks",
 	"RegeneratePlayerPublicLink":           "TestCrossTenantAggregate_PublicLinks",
 	"DisablePlayerPublicLink":              "TestCrossTenantAggregate_PublicLinks",
+	"EnableChampionshipPublicLink":         "TestCrossTenantAggregate_PublicLinks",
+	"RegenerateChampionshipPublicLink":     "TestCrossTenantAggregate_PublicLinks",
+	"DisableChampionshipPublicLink":        "TestCrossTenantAggregate_PublicLinks",
 	"ResolvePublicMatch":                   "TestCrossTenantAggregate_PublicLinks",
 	"ResolvePublicPlayer":                  "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicChampionship":            "TestCrossTenantAggregate_PublicLinks",
+	"ResolvePublicChampionshipGame":        "TestCrossTenantAggregate_PublicLinks",
 	"LockChampionship":                     "TestCrossTenantAggregate_ChampionshipLocks",
 	"LockChampionshipTeam":                 "TestCrossTenantAggregate_ChampionshipLocks",
 	"LockChampionshipTeams":                "TestCrossTenantAggregate_ChampionshipLocks",
@@ -86,18 +91,18 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	teamA := client.Create(factories.User)
 	ctxA := client.ActingAs(&teamA).Context()
 
-	a1 := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	a1 := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Ana A"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
 	})
-	a2 := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	a2 := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Bia A"
 		p.JerseyNumber = 11
 		p.Level = numeric.MustParse("4.0")
 	})
 	aArchAt := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
-	aArch := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	aArch := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Vet A"
 		p.JerseyNumber = 90
 		p.Level = numeric.MustParse("3.5")
@@ -108,13 +113,13 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	tsA2025 := time.Date(2025, 6, 15, 20, 0, 0, 0, time.UTC)
 	tsA2026 := time.Date(2026, 3, 10, 20, 0, 0, 0, time.UTC)
 
-	matchA2025 := client.Create(factories.HockeyMatch.For("user", teamA), func(m *models.HockeyMatch) {
+	matchA2025 := client.Create(factories.HockeyMatch.For(teamA, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 2
 		m.AwayScore = 0
 		m.StartedAt = new(tsA2025.Add(-30 * time.Minute))
 		m.FinishedAt = &tsA2025
 	})
-	matchA2026 := client.Create(factories.HockeyMatch.For("user", teamA), func(m *models.HockeyMatch) {
+	matchA2026 := client.Create(factories.HockeyMatch.For(teamA, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 1
 		m.AwayScore = 1
 		m.StartedAt = new(tsA2026.Add(-30 * time.Minute))
@@ -128,7 +133,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 			idCopy := player.ID
 			pid = &idCopy
 		}
-		mp := client.Create(factories.MatchPlayer.For("hockey_match", match), func(mp *models.MatchPlayer) {
+		mp := client.Create(factories.MatchPlayer.For(match, "hockey_match"), func(mp *models.MatchPlayer) {
 			mp.UserID = owner.ID
 			mp.PlayerID = pid
 			mp.PlayerName = name
@@ -151,7 +156,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	createMPWithCreatedAt(teamA, matchA2026, nil, "Fantasma A", string(models.TeamSideAway), tsA2026)
 
 	// Goals for teamA (player + orphan scorer/assist).
-	client.Create(factories.Goal.For("hockey_match", matchA2025), func(g *models.Goal) {
+	client.Create(factories.Goal.For(matchA2025, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = &a1.ID
@@ -160,7 +165,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 		g.AssistName = &a2.Name
 		g.RecordedAt = tsA2025
 	})
-	client.Create(factories.Goal.For("hockey_match", matchA2025), func(g *models.Goal) {
+	client.Create(factories.Goal.For(matchA2025, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = &a2.ID
@@ -170,7 +175,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 		g.RecordedAt = tsA2025
 	})
 	orphanAssistNameA := "Garcom Orfao A"
-	client.Create(factories.Goal.For("hockey_match", matchA2026), func(g *models.Goal) {
+	client.Create(factories.Goal.For(matchA2026, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.Team = string(models.TeamSideAway)
 		g.ScorerID = nil
@@ -179,7 +184,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 		g.AssistName = &orphanAssistNameA
 		g.RecordedAt = tsA2026
 	})
-	client.Create(factories.Goal.For("hockey_match", matchA2026), func(g *models.Goal) {
+	client.Create(factories.Goal.For(matchA2026, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = &a1.ID
@@ -315,16 +320,16 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	// Seed tenant B with different years (2023, 2024), overlapping month (2026-03),
 	// player goals, orphan goals/assists (including colliding names), and match_players.
 	teamB := client.Create(factories.User)
-	b1 := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	b1 := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Carlos B"
 		p.JerseyNumber = 10
 	})
-	b2 := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	b2 := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Duda B"
 		p.JerseyNumber = 11
 	})
 	bArchAt := time.Date(2026, 1, 6, 12, 0, 0, 0, time.UTC)
-	_ = client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Vet B"
 		p.JerseyNumber = 90
 		p.ArchivedAt = &bArchAt
@@ -335,15 +340,15 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 	tsB2024 := time.Date(2024, 8, 20, 20, 0, 0, 0, time.UTC)
 	tsB2026 := time.Date(2026, 3, 15, 20, 0, 0, 0, time.UTC)
 
-	matchB2023 := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+	matchB2023 := client.Create(factories.HockeyMatch.For(teamB, "user"), func(m *models.HockeyMatch) {
 		m.StartedAt = new(tsB2023.Add(-30 * time.Minute))
 		m.FinishedAt = &tsB2023
 	})
-	matchB2024 := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+	matchB2024 := client.Create(factories.HockeyMatch.For(teamB, "user"), func(m *models.HockeyMatch) {
 		m.StartedAt = new(tsB2024.Add(-30 * time.Minute))
 		m.FinishedAt = &tsB2024
 	})
-	matchB2026 := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+	matchB2026 := client.Create(factories.HockeyMatch.For(teamB, "user"), func(m *models.HockeyMatch) {
 		m.StartedAt = new(tsB2026.Add(-30 * time.Minute))
 		m.FinishedAt = &tsB2026
 	})
@@ -366,7 +371,7 @@ func TestCrossTenantAggregate_PlayerStats(t *testing.T) {
 		{matchB2026, tsB2026, nil, "Fantasma A", &b1, &b1.Name},
 		{matchB2026, tsB2026, &b1, b1.Name, nil, nil},
 	} {
-		client.Create(factories.Goal.For("hockey_match", pair.m), func(g *models.Goal) {
+		client.Create(factories.Goal.For(pair.m, "hockey_match"), func(g *models.Goal) {
 			g.UserID = teamB.ID
 			g.Team = string(models.TeamSideHome)
 			if pair.scorer != nil {
@@ -535,11 +540,11 @@ func TestCrossTenantAggregate_ForEachTenant(t *testing.T) {
 		u.SecondaryColor = "#dc2626"
 	})
 
-	playerA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	playerA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Jogador A"
 		p.JerseyNumber = 10
 	})
-	playerB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	playerB := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Jogador B"
 		p.JerseyNumber = 20
 	})
@@ -611,32 +616,32 @@ func TestCrossTenantAggregate_PublicLinks(t *testing.T) {
 	ctxB := client.ActingAs(&teamB).Context()
 	guestCtx := client.Context()
 
-	pA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	pA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Craque Igual"
 		p.JerseyNumber = 10
 	})
-	pB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	pB := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Craque Igual"
 		p.JerseyNumber = 10
 	})
 
-	matchA := client.Create(factories.HockeyMatch.For("user", teamA), func(m *models.HockeyMatch) {
+	matchA := client.Create(factories.HockeyMatch.For(teamA, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 2
 		m.AwayScore = 1
 	})
-	matchB := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+	matchB := client.Create(factories.HockeyMatch.For(teamB, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 5
 		m.AwayScore = 0
 	})
 
-	client.Create(factories.MatchPlayer.For("hockey_match", matchA), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(matchA, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = teamA.ID
 		mp.PlayerID = &pA.ID
 		mp.PlayerName = pA.Name
 		mp.Team = string(models.TeamSideHome)
 		mp.Present = true
 	})
-	client.Create(factories.MatchPlayer.For("hockey_match", matchB), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(matchB, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = teamB.ID
 		mp.PlayerID = &pB.ID
 		mp.PlayerName = pB.Name
@@ -644,14 +649,14 @@ func TestCrossTenantAggregate_PublicLinks(t *testing.T) {
 		mp.Present = true
 	})
 
-	client.Create(factories.Goal.For("hockey_match", matchA), func(g *models.Goal) {
+	client.Create(factories.Goal.For(matchA, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = &pA.ID
 		g.ScorerName = pA.Name
 	})
 	for range 4 {
-		client.Create(factories.Goal.For("hockey_match", matchB), func(g *models.Goal) {
+		client.Create(factories.Goal.For(matchB, "hockey_match"), func(g *models.Goal) {
 			g.UserID = teamB.ID
 			g.Team = string(models.TeamSideHome)
 			g.ScorerID = &pB.ID
@@ -820,6 +825,116 @@ func TestCrossTenantAggregate_PublicLinks(t *testing.T) {
 	if _, err := tenancy.ResolvePublicPlayer(guestCtx, playerTok2); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
 		t.Fatalf("disabled player token still resolved: err=%v", err)
 	}
+
+	// Championship public links: guest/cross-tenant blocked, owner enable/reuse/regenerate/disable,
+	// cross-championship and cross-tenant games blocked uniformly.
+	champA := client.Create(factories.Championship.For(teamA, "user"), func(c *models.Championship) {
+		c.Name = "Copa A"
+	})
+	teamChampA1 := client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(tm *models.ChampionshipTeam) {
+		tm.UserID = teamA.ID
+		tm.Name = "Lobos A"
+	})
+	teamChampA2 := client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(tm *models.ChampionshipTeam) {
+		tm.UserID = teamA.ID
+		tm.Name = "Tigres A"
+	})
+	gameA := client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) {
+		g.UserID = teamA.ID
+		g.HomeTeamID = &teamChampA1.ID
+		g.AwayTeamID = &teamChampA2.ID
+		g.SlotKey = "G-A-1-2"
+	})
+
+	champB := client.Create(factories.Championship.For(teamB, "user"), func(c *models.Championship) {
+		c.Name = "Copa B"
+	})
+	gameB := client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) {
+		g.UserID = teamB.ID
+		g.SlotKey = "G-B-1-2"
+	})
+
+	if _, err := tenancy.EnableChampionshipPublicLink(guestCtx, champA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest EnableChampionshipPublicLink err=%v", err)
+	}
+	if _, err := tenancy.RegenerateChampionshipPublicLink(guestCtx, champA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest RegenerateChampionshipPublicLink err=%v", err)
+	}
+	if err := tenancy.DisableChampionshipPublicLink(guestCtx, champA.ID); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("guest DisableChampionshipPublicLink err=%v", err)
+	}
+
+	if _, err := tenancy.EnableChampionshipPublicLink(ctxB, champA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant EnableChampionshipPublicLink err=%v, want not found", err)
+	}
+	if _, err := tenancy.RegenerateChampionshipPublicLink(ctxB, champA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant RegenerateChampionshipPublicLink err=%v, want not found", err)
+	}
+	if err := tenancy.DisableChampionshipPublicLink(ctxB, champA.ID); !db.IsNotFound(err) {
+		t.Fatalf("cross-tenant DisableChampionshipPublicLink err=%v, want not found", err)
+	}
+
+	champTok1, err := tenancy.EnableChampionshipPublicLink(ctxA, champA.ID)
+	if err != nil || len(champTok1) != tenancy.PublicTokenLength {
+		t.Fatalf("EnableChampionshipPublicLink failed: len=%d err=%v", len(champTok1), err)
+	}
+	champTokReuse, err := tenancy.EnableChampionshipPublicLink(ctxA, champA.ID)
+	if err != nil || champTokReuse != champTok1 {
+		t.Fatalf("expected EnableChampionshipPublicLink reuse, err=%v", err)
+	}
+
+	resolvedChamp, err := tenancy.ResolvePublicChampionship(ctxB, champTok1)
+	if err != nil {
+		t.Fatalf("ResolvePublicChampionship: %v", err)
+	}
+	if resolvedChamp.Championship.ID != champA.ID || resolvedChamp.Championship.UserID != teamA.ID ||
+		len(resolvedChamp.Teams) != 2 || len(resolvedChamp.Games) != 1 ||
+		resolvedChamp.PrimaryColor != "#0f766e" || resolvedChamp.SecondaryColor != "#eab308" {
+		t.Fatalf("unexpected resolved championship isolation: %+v", resolvedChamp)
+	}
+
+	resolvedGame, err := tenancy.ResolvePublicChampionshipGame(ctxB, champTok1, gameA.ID)
+	if err != nil {
+		t.Fatalf("ResolvePublicChampionshipGame: %v", err)
+	}
+	if resolvedGame.Championship.ID != champA.ID || resolvedGame.Game.ID != gameA.ID || len(resolvedGame.Teams) != 2 {
+		t.Fatalf("unexpected resolved championship game: %+v", resolvedGame)
+	}
+
+	// Foreign game ID and invalid IDs must fail with ErrPublicLinkNotFound.
+	if _, err := tenancy.ResolvePublicChampionshipGame(guestCtx, champTok1, gameB.ID); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("foreign game on ResolvePublicChampionshipGame err=%v, want ErrPublicLinkNotFound", err)
+	}
+	if _, err := tenancy.ResolvePublicChampionshipGame(guestCtx, champTok1, 0); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("zero game on ResolvePublicChampionshipGame err=%v, want ErrPublicLinkNotFound", err)
+	}
+	if _, err := tenancy.ResolvePublicMatch(guestCtx, champTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("championship token on ResolvePublicMatch err=%v", err)
+	}
+	if _, err := tenancy.ResolvePublicPlayer(guestCtx, champTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("championship token on ResolvePublicPlayer err=%v", err)
+	}
+
+	champTok2, err := tenancy.RegenerateChampionshipPublicLink(ctxA, champA.ID)
+	if err != nil || champTok2 == champTok1 || len(champTok2) != tenancy.PublicTokenLength {
+		t.Fatalf("RegenerateChampionshipPublicLink failed: err=%v same=%v", err, champTok2 == champTok1)
+	}
+	if _, err := tenancy.ResolvePublicChampionship(guestCtx, champTok1); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("old championship token still resolved: err=%v", err)
+	}
+	if _, err := tenancy.ResolvePublicChampionship(guestCtx, champTok2); err != nil {
+		t.Fatalf("new championship token did not resolve: %v", err)
+	}
+
+	if err := tenancy.DisableChampionshipPublicLink(ctxA, champA.ID); err != nil {
+		t.Fatalf("DisableChampionshipPublicLink: %v", err)
+	}
+	if _, err := tenancy.ResolvePublicChampionship(guestCtx, champTok2); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("disabled championship token still resolved: err=%v", err)
+	}
+	if _, err := tenancy.ResolvePublicChampionshipGame(guestCtx, champTok2, gameA.ID); !errors.Is(err, tenancy.ErrPublicLinkNotFound) {
+		t.Fatalf("disabled championship token game still resolved: err=%v", err)
+	}
 }
 
 func TestCrossTenantAggregate_ChampionshipLocks(t *testing.T) {
@@ -830,32 +945,32 @@ func TestCrossTenantAggregate_ChampionshipLocks(t *testing.T) {
 	ctxB := client.ActingAs(&tenantB).Context()
 	guestCtx := client.Context()
 
-	champA := client.Create(factories.Championship.For("user", tenantA))
-	teamA := client.Create(factories.ChampionshipTeam.For("championship", champA), func(tm *models.ChampionshipTeam) { tm.UserID = tenantA.ID })
-	playerA := client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+	champA := client.Create(factories.Championship.For(tenantA, "user"))
+	teamA := client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(tm *models.ChampionshipTeam) { tm.UserID = tenantA.ID })
+	playerA := client.Create(factories.ChampionshipPlayer.For(teamA, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = tenantA.ID
 		p.ChampionshipID = champA.ID
 	})
-	gameA := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) {
+	gameA := client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = tenantA.ID
 		g.SlotKey = "G-A-L1-1-2"
 	})
-	eventA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+	eventA := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = tenantA.ID
 		e.ChampionshipID = champA.ID
 	})
 
-	champB := client.Create(factories.Championship.For("user", tenantB))
-	teamB := client.Create(factories.ChampionshipTeam.For("championship", champB), func(tm *models.ChampionshipTeam) { tm.UserID = tenantB.ID })
-	playerB := client.Create(factories.ChampionshipPlayer.For("team", teamB), func(p *models.ChampionshipPlayer) {
+	champB := client.Create(factories.Championship.For(tenantB, "user"))
+	teamB := client.Create(factories.ChampionshipTeam.For(champB, "championship"), func(tm *models.ChampionshipTeam) { tm.UserID = tenantB.ID })
+	playerB := client.Create(factories.ChampionshipPlayer.For(teamB, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = tenantB.ID
 		p.ChampionshipID = champB.ID
 	})
-	gameB := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) {
+	gameB := client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = tenantB.ID
 		g.SlotKey = "G-B-L1-3-4"
 	})
-	eventB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+	eventB := client.Create(factories.ChampionshipGameEvent.For(gameB, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = tenantB.ID
 		e.ChampionshipID = champB.ID
 	})

@@ -25,7 +25,7 @@ func createDrawPlayers(client *laraveltest.Client, team models.User, count int) 
 	players := make([]models.Player, count)
 	for i := range count {
 		idx := i + 1
-		players[i] = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		players[i] = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 			p.Name = fmt.Sprintf("Atleta %02d", idx)
 			p.JerseyNumber = idx
 			p.Level = numeric.MustParse(fmt.Sprintf("%.1f", float64(idx%5+1)))
@@ -55,26 +55,26 @@ func TestDrawIndexReturnsOnlyPresentActivePlayersAndPropsContract(t *testing.T) 
 	teamB := client.Create(factories.User)
 
 	photo := "jogadores/1/bruno.png"
-	bruno := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	bruno := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Bruno"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("3.5")
 		p.PhotoPath = &photo
 		p.Present = true
 	})
-	_ = client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Ausente"
 		p.JerseyNumber = 11
 		p.Present = false
 	})
 	now := client.Now()
-	_ = client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Arquivado"
 		p.JerseyNumber = 12
 		p.Present = true
 		p.ArchivedAt = &now
 	})
-	_ = client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Outro Time"
 		p.JerseyNumber = 10
 		p.Present = true
@@ -103,7 +103,7 @@ func TestDrawIndexReturnsOnlyPresentActivePlayersAndPropsContract(t *testing.T) 
 		})
 
 	// Segundo presente em ordem alfabética anterior garante ordenação por nome.
-	ana := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	ana := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 7
 		p.Level = numeric.MustParse("4.0")
@@ -347,12 +347,14 @@ func TestDrawStoreCSRFProtection(t *testing.T) {
 	client.ActingAs(&team).
 		WithHeader("Sec-Fetch-Site", "").
 		PostJSON("/sorteio", map[string]any{"mode": "players", "size": 2}).
-		AssertStatus(419)
+		AssertStatus(http.StatusForbidden).
+		AssertHeader("X-CSRF-Error", "token-mismatch")
 
 	client.ActingAs(&team).
 		WithHeader("Sec-Fetch-Site", "cross-site").
 		PostJSON("/sorteio", map[string]any{"mode": "players", "size": 2}).
-		AssertStatus(419)
+		AssertStatus(http.StatusForbidden).
+		AssertHeader("X-CSRF-Error", "token-mismatch")
 
 	html := client.ActingAs(&team).Get("/sorteio").AssertOK().Body
 	matches := csrfMetaRe.FindStringSubmatch(html)
@@ -373,13 +375,13 @@ func TestDrawExcludesArchivedAndAbsentPlayers(t *testing.T) {
 	team := client.Create(factories.User)
 	active := createDrawPlayers(client, team, 4)
 
-	absent := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	absent := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ausente"
 		p.JerseyNumber = 90
 		p.Present = false
 	})
 	archivedAt := time.Now().UTC()
-	archived := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archived := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Arquivado"
 		p.JerseyNumber = 91
 		p.Present = true
@@ -417,13 +419,13 @@ func TestHttpTenantIsolationDraw(t *testing.T) {
 	playersB := createDrawPlayers(client, teamB, 6)
 
 	archivedAt := time.Now().UTC()
-	archivedA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	archivedA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Arquivado A"
 		p.JerseyNumber = 98
 		p.Present = true
 		p.ArchivedAt = &archivedAt
 	})
-	absentA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	absentA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Ausente A"
 		p.JerseyNumber = 99
 		p.Present = false

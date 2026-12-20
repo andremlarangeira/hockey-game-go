@@ -74,7 +74,7 @@ func TestUploadLimitsReturn422AndMutateNothing(t *testing.T) {
 	t.Run("player update rejects over 4MB and over 6MiB with 422", func(t *testing.T) {
 		client := tests.New(t, laraveltest.FakeDisk("public"))
 		team := client.Create(factories.User)
-		player := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		player := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 			p.Name = "Intacto"
 			p.JerseyNumber = 12
 		})

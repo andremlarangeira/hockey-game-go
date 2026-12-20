@@ -17,7 +17,7 @@ var ChampionshipTeam = factory.New(func(fake *factory.Faker) models.Championship
 		PrimaryColor:   "#2563eb",
 		SecondaryColor: "#ffffff",
 	}
-}).For("championship", Championship).AfterMaking(func(team *models.ChampionshipTeam) {
+}).For(Championship, "championship").AfterMaking(func(team *models.ChampionshipTeam) {
 	if team.UserID == 0 && team.Championship != nil {
 		team.UserID = team.Championship.UserID
 	}

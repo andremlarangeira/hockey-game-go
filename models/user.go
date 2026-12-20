@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"go.laravel.com/auth"
@@ -58,6 +59,22 @@ func PresentUser(ctx context.Context, user *User) *UserView {
 		User:    *user,
 		LogoURL: user.LogoURL(ctx),
 	}
+}
+
+func (u User) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (u User) AuthPassword() string {
+	return u.Password
+}
+
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+
+	return *u.RememberToken
 }
 
 func CurrentUser(ctx context.Context) *User {

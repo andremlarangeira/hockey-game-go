@@ -7,7 +7,7 @@ import {
     readableText,
 } from '@/lib/balancedDraw';
 import { load, reconcile, save as saveDraw } from '@/lib/drawStorage';
-import { extractHttpError } from '@/lib/matchQueue';
+import { extractHttpError, isCsrfTokenMismatch } from '@/lib/matchQueue';
 import { loadPlayers } from '@/lib/offlineStorage';
 import type { DrawResult, DrawTeam, Player } from '@/types/hockey';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
@@ -176,9 +176,12 @@ function readXsrfCookie(): string {
     return '';
 }
 
-function drawHttpErrorMessage(status: number): string {
-    if (status === 401 || status === 419) {
+function drawHttpErrorMessage(status: number, csrfError = false): string {
+    if (status === 401 || (status === 403 && csrfError)) {
         return 'Sua sessão expirou. Recarregue a página e tente novamente.';
+    }
+    if (status === 403) {
+        return 'Você não tem permissão para realizar o sorteio.';
     }
     if (status === 429) {
         return 'Muitas tentativas. Aguarde um instante e tente de novo.';
@@ -228,13 +231,20 @@ async function draw() {
         });
         const data = await response.json().catch(() => null);
         if (!response.ok) {
-            if (response.status === 419 || response.status === 429) {
-                error.value = drawHttpErrorMessage(response.status);
+            const csrfError = isCsrfTokenMismatch(
+                response.status,
+                response.headers.get('X-CSRF-Error'),
+                data?.message,
+            );
+            if (csrfError || response.status === 429) {
+                error.value = drawHttpErrorMessage(response.status, csrfError);
                 return;
             }
             error.value =
                 data?.errors?.size?.[0] ||
-                extractHttpError(data, response.status, drawHttpErrorMessage);
+                extractHttpError(data, response.status, drawHttpErrorMessage, {
+                    csrfError,
+                });
             return;
         }
         const result = data as DrawResult;

@@ -6,10 +6,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
+
+	_ "golang.org/x/image/webp"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -28,6 +33,7 @@ const (
 	MaxPlayersPerChampionship = 1000
 	MaxEventsPerGame          = 2000
 	MaxEventsPerChampionship  = 20000
+	MaxLogoDimension          = 4096
 )
 
 // Engine orchestrates persistent championship operations inside database transactions
@@ -351,6 +357,19 @@ func validateRasterLogo(logo *LogoUpload) (string, error) {
 
 	if !hasValidRasterMagic(canonicalExt, logo.Data) {
 		return "", domain.NewError(domain.KindInvalidInput, "Formato de imagem inválido para o escudo. Envie apenas imagens JPG, PNG ou WEBP.")
+	}
+
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(logo.Data))
+	if err != nil {
+		return "", domain.NewError(domain.KindInvalidInput, "Formato de imagem inválido para o escudo. Envie apenas imagens JPG, PNG ou WEBP.")
+	}
+	switch format {
+	case "jpeg", "png", "webp":
+	default:
+		return "", domain.NewError(domain.KindInvalidInput, "Formato de imagem inválido para o escudo. Envie apenas imagens JPG, PNG ou WEBP.")
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxLogoDimension || cfg.Height > MaxLogoDimension {
+		return "", domain.NewError(domain.KindInvalidInput, fmt.Sprintf("As dimensões do escudo não podem ultrapassar %dx%d pixels.", MaxLogoDimension, MaxLogoDimension))
 	}
 
 	return canonicalExt, nil

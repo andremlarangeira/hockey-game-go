@@ -42,6 +42,28 @@ type PublicPlayerData struct {
 	OwnerExists    bool
 }
 
+// PublicChampionshipData holds a publicly resolved championship and its tenant-scoped data.
+type PublicChampionshipData struct {
+	Championship   models.Championship
+	Teams          []models.ChampionshipTeam
+	Players        []models.ChampionshipPlayer
+	Games          []models.ChampionshipGame
+	Events         []models.ChampionshipGameEvent
+	PrimaryColor   string
+	SecondaryColor string
+	OwnerExists    bool
+}
+
+// PublicChampionshipGameData holds a publicly resolved championship game, its participating teams,
+// active events, and players referenced by those events.
+type PublicChampionshipGameData struct {
+	Championship models.Championship
+	Game         models.ChampionshipGame
+	Teams        []models.ChampionshipTeam
+	Events       []models.ChampionshipGameEvent
+	Players      []models.ChampionshipPlayer
+}
+
 type publicLinkState struct {
 	ID              int64
 	UserID          int64
@@ -273,6 +295,16 @@ func extractPlayerPublicLink(p models.Player) publicLinkState {
 	}
 }
 
+func extractChampionshipPublicLink(c models.Championship) publicLinkState {
+	return publicLinkState{
+		ID:              c.ID,
+		UserID:          c.UserID,
+		PublicTokenHash: c.PublicTokenHash,
+		PublicTokenEnc:  c.PublicTokenEnc,
+		PublicEnabledAt: c.PublicEnabledAt,
+	}
+}
+
 // EnableMatchPublicLink activates a new public token for the tenant's match,
 // or reuses the current token when the link is already active.
 func EnableMatchPublicLink(ctx context.Context, matchID int64) (string, error) {
@@ -303,6 +335,22 @@ func RegeneratePlayerPublicLink(ctx context.Context, playerID int64) (string, er
 // DisablePlayerPublicLink clears the player's public token hash, ciphertext, and enabled timestamp.
 func DisablePlayerPublicLink(ctx context.Context, playerID int64) error {
 	return disableResourcePublicLink[models.Player](ctx, playerID)
+}
+
+// EnableChampionshipPublicLink activates a new public token for the tenant's championship,
+// or reuses the current token when the link is already active.
+func EnableChampionshipPublicLink(ctx context.Context, championshipID int64) (string, error) {
+	return enableResourcePublicLink(ctx, championshipID, extractChampionshipPublicLink)
+}
+
+// RegenerateChampionshipPublicLink replaces the championship's public token with a new 40-char token.
+func RegenerateChampionshipPublicLink(ctx context.Context, championshipID int64) (string, error) {
+	return regenerateResourcePublicLink(ctx, championshipID, extractChampionshipPublicLink)
+}
+
+// DisableChampionshipPublicLink clears the championship's public token hash, ciphertext, and enabled timestamp.
+func DisableChampionshipPublicLink(ctx context.Context, championshipID int64) error {
+	return disableResourcePublicLink[models.Championship](ctx, championshipID)
 }
 
 type publicLookupRow struct {
@@ -422,5 +470,190 @@ func ResolvePublicPlayer(ctx context.Context, token string) (PublicPlayerData, e
 		PrimaryColor:   primary,
 		SecondaryColor: secondary,
 		OwnerExists:    ownerExists,
+	}, nil
+}
+
+// ResolvePublicChampionship validates token format/size, resolves the active championship through
+// the single SQL gate (public_token_hash = ? AND public_enabled_at IS NOT NULL), and reads its
+// teams, players, games, active events, and owner colors strictly under auth.WithUser without
+// decrypting public_token_enc.
+func ResolvePublicChampionship(ctx context.Context, token string) (PublicChampionshipData, error) {
+	row, err := lookupPublicResourceID(ctx, "championships", token)
+	if err != nil {
+		return PublicChampionshipData{}, err
+	}
+
+	tenantCtx := auth.WithUser(ctx, &models.User{ID: row.UserID})
+	champ, err := Query[models.Championship](tenantCtx, func(q *Filter[models.Championship]) *Filter[models.Championship] {
+		return q.WhereEq("id", row.ID)
+	}).Select(
+		"id", "user_id", "name", "city", "venue", "starts_on", "ends_on",
+		"status", "rules", "manual_tie_resolutions",
+		"drawn_at", "bracket_generated_at", "completed_at",
+		"created_at", "updated_at",
+	).First(tenantCtx)
+	if err != nil {
+		if db.IsNotFound(err) {
+			return PublicChampionshipData{}, ErrPublicLinkNotFound
+		}
+		return PublicChampionshipData{}, err
+	}
+
+	teams, err := Query[models.ChampionshipTeam](tenantCtx, func(q *Filter[models.ChampionshipTeam]) *Filter[models.ChampionshipTeam] {
+		return q.WhereEq("championship_id", champ.ID)
+	}).OrderBy("name").OrderBy("id").Get(tenantCtx)
+	if err != nil {
+		return PublicChampionshipData{}, err
+	}
+
+	players, err := Query[models.ChampionshipPlayer](tenantCtx, func(q *Filter[models.ChampionshipPlayer]) *Filter[models.ChampionshipPlayer] {
+		return q.WhereEq("championship_id", champ.ID)
+	}).OrderBy("name").OrderBy("id").Get(tenantCtx)
+	if err != nil {
+		return PublicChampionshipData{}, err
+	}
+
+	games, err := Query[models.ChampionshipGame](tenantCtx, func(q *Filter[models.ChampionshipGame]) *Filter[models.ChampionshipGame] {
+		return q.WhereEq("championship_id", champ.ID)
+	}).OrderBy("round_number").OrderBy("id").Get(tenantCtx)
+	if err != nil {
+		return PublicChampionshipData{}, err
+	}
+
+	events, err := Query[models.ChampionshipGameEvent](tenantCtx, func(q *Filter[models.ChampionshipGameEvent]) *Filter[models.ChampionshipGameEvent] {
+		return q.WhereEq("championship_id", champ.ID)
+	}).OrderBy("id").Get(tenantCtx)
+	if err != nil {
+		return PublicChampionshipData{}, err
+	}
+
+	type userColorsRow struct {
+		PrimaryColor   string
+		SecondaryColor string
+	}
+	var primary, secondary string
+	ownerExists := false
+	colorsRow, err := db.Table("users").
+		Select("primary_color", "secondary_color").
+		WhereEq("id", row.UserID).
+		First[userColorsRow](tenantCtx)
+	if err == nil {
+		ownerExists = true
+		primary = colorsRow.PrimaryColor
+		secondary = colorsRow.SecondaryColor
+	} else if !db.IsNotFound(err) {
+		return PublicChampionshipData{}, err
+	}
+
+	return PublicChampionshipData{
+		Championship:   champ,
+		Teams:          teams,
+		Players:        players,
+		Games:          games,
+		Events:         events,
+		PrimaryColor:   primary,
+		SecondaryColor: secondary,
+		OwnerExists:    ownerExists,
+	}, nil
+}
+
+// ResolvePublicChampionshipGame validates token format/size and gameID, resolves the active
+// championship through the single SQL gate, verifies the game belongs to that championship
+// and tenant, and loads its teams, active events, and referenced players without decrypting
+// public_token_enc.
+func ResolvePublicChampionshipGame(ctx context.Context, token string, gameID int64) (PublicChampionshipGameData, error) {
+	if gameID <= 0 {
+		return PublicChampionshipGameData{}, ErrPublicLinkNotFound
+	}
+
+	row, err := lookupPublicResourceID(ctx, "championships", token)
+	if err != nil {
+		return PublicChampionshipGameData{}, err
+	}
+
+	tenantCtx := auth.WithUser(ctx, &models.User{ID: row.UserID})
+	champ, err := Query[models.Championship](tenantCtx, func(q *Filter[models.Championship]) *Filter[models.Championship] {
+		return q.WhereEq("id", row.ID)
+	}).Select(
+		"id", "user_id", "name", "city", "venue", "starts_on", "ends_on",
+		"status", "drawn_at", "bracket_generated_at", "completed_at",
+		"created_at", "updated_at",
+	).First(tenantCtx)
+	if err != nil {
+		if db.IsNotFound(err) {
+			return PublicChampionshipGameData{}, ErrPublicLinkNotFound
+		}
+		return PublicChampionshipGameData{}, err
+	}
+
+	game, err := Query[models.ChampionshipGame](tenantCtx, func(q *Filter[models.ChampionshipGame]) *Filter[models.ChampionshipGame] {
+		return q.WhereEq("championship_id", champ.ID).WhereEq("id", gameID)
+	}).First(tenantCtx)
+	if err != nil {
+		if db.IsNotFound(err) {
+			return PublicChampionshipGameData{}, ErrPublicLinkNotFound
+		}
+		return PublicChampionshipGameData{}, err
+	}
+
+	var teamIDs []int64
+	if game.HomeTeamID != nil {
+		teamIDs = append(teamIDs, *game.HomeTeamID)
+	}
+	if game.AwayTeamID != nil && (game.HomeTeamID == nil || *game.AwayTeamID != *game.HomeTeamID) {
+		teamIDs = append(teamIDs, *game.AwayTeamID)
+	}
+
+	var teams []models.ChampionshipTeam
+	if len(teamIDs) > 0 {
+		teams, err = Query[models.ChampionshipTeam](tenantCtx, func(q *Filter[models.ChampionshipTeam]) *Filter[models.ChampionshipTeam] {
+			return q.WhereEq("championship_id", champ.ID).WhereIn("id", teamIDs)
+		}).OrderBy("name").OrderBy("id").Get(tenantCtx)
+		if err != nil {
+			return PublicChampionshipGameData{}, err
+		}
+	}
+
+	events, err := Query[models.ChampionshipGameEvent](tenantCtx, func(q *Filter[models.ChampionshipGameEvent]) *Filter[models.ChampionshipGameEvent] {
+		return q.WhereEq("championship_id", champ.ID).WhereEq("championship_game_id", game.ID)
+	}).OrderBy("id").Get(tenantCtx)
+	if err != nil {
+		return PublicChampionshipGameData{}, err
+	}
+
+	seenPlayers := make(map[int64]struct{}, len(events)*2)
+	playerIDs := make([]int64, 0, len(events)*2)
+	addPlayerID := func(id *int64) {
+		if id == nil {
+			return
+		}
+		if _, ok := seenPlayers[*id]; ok {
+			return
+		}
+		seenPlayers[*id] = struct{}{}
+		playerIDs = append(playerIDs, *id)
+	}
+	for _, ev := range events {
+		addPlayerID(ev.PrimaryPlayerID)
+		addPlayerID(ev.FirstAssistPlayerID)
+		addPlayerID(ev.SecondAssistPlayerID)
+	}
+
+	var players []models.ChampionshipPlayer
+	if len(playerIDs) > 0 {
+		players, err = Query[models.ChampionshipPlayer](tenantCtx, func(q *Filter[models.ChampionshipPlayer]) *Filter[models.ChampionshipPlayer] {
+			return q.WhereEq("championship_id", champ.ID).WhereIn("id", playerIDs)
+		}).OrderBy("id").Get(tenantCtx)
+		if err != nil {
+			return PublicChampionshipGameData{}, err
+		}
+	}
+
+	return PublicChampionshipGameData{
+		Championship: champ,
+		Game:         game,
+		Teams:        teams,
+		Events:       events,
+		Players:      players,
 	}, nil
 }

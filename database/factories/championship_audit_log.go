@@ -14,7 +14,7 @@ var ChampionshipAuditLog = factory.New(func(fake *factory.Faker) models.Champion
 		Reason:     &reason,
 		RecordedAt: fake.Now(),
 	}
-}).For("championship", Championship).AfterMaking(func(logEntry *models.ChampionshipAuditLog) {
+}).For(Championship, "championship").AfterMaking(func(logEntry *models.ChampionshipAuditLog) {
 	if logEntry.Championship != nil {
 		if logEntry.UserID == 0 {
 			logEntry.UserID = logEntry.Championship.UserID

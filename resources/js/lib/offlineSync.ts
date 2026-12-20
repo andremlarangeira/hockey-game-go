@@ -10,6 +10,7 @@ import {
     extractMatchError,
     flushChampionshipQueue,
     flushQueue,
+    isCsrfTokenMismatch,
     isPermanentFailure,
     loadChampionshipQueue,
     loadQueue,
@@ -176,11 +177,11 @@ async function session(identity: Identity): Promise<boolean> {
         },
         credentials: 'same-origin',
     });
-    if (
-        response.status === 401 ||
-        response.status === 419 ||
-        response.redirected
-    ) {
+    const csrfError = isCsrfTokenMismatch(
+        response.status,
+        response.headers.get('X-CSRF-Error'),
+    );
+    if (response.status === 401 || csrfError || response.redirected) {
         relogin.value = true;
         return false;
     }
@@ -262,7 +263,11 @@ export async function syncNow(
                         body: JSON.stringify({ changes }),
                     },
                 );
-                if (response.status === 401 || response.status === 419) {
+                const csrfError = isCsrfTokenMismatch(
+                    response.status,
+                    response.headers.get('X-CSRF-Error'),
+                );
+                if (response.status === 401 || csrfError) {
                     relogin.value = true;
                     break;
                 }
@@ -312,13 +317,23 @@ export async function syncNow(
                         } | null;
                         const ok =
                             response.status >= 200 && response.status < 300;
+                        const csrfError =
+                            !ok &&
+                            isCsrfTokenMismatch(
+                                response.status,
+                                response.headers.get('X-CSRF-Error'),
+                                data?.message,
+                            );
                         return {
                             status: response.status,
                             ok,
+                            csrfError,
                             url: data?.url,
                             error: ok
                                 ? undefined
-                                : extractMatchError(data, response.status),
+                                : extractMatchError(data, response.status, {
+                                      csrfError,
+                                  }),
                         };
                     } catch {
                         return {
@@ -403,14 +418,24 @@ export async function syncNow(
                             const ok =
                                 response.status >= 200 &&
                                 response.status < 300;
+                            const csrfError =
+                                !ok &&
+                                isCsrfTokenMismatch(
+                                    response.status,
+                                    response.headers.get('X-CSRF-Error'),
+                                    data?.message,
+                                );
                             return {
                                 status: response.status,
                                 ok,
+                                csrfError,
                                 event_id: data?.event_id ?? data?.id,
                                 duplicate: data?.duplicate,
                                 error: ok
                                     ? undefined
-                                    : extractMatchError(data, response.status),
+                                    : extractMatchError(data, response.status, {
+                                          csrfError,
+                                      }),
                             };
                         } catch {
                             return {

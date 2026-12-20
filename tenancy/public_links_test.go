@@ -116,6 +116,16 @@ func TestUpdatePublicLinkColumnsCrossTenantBlocked(t *testing.T) {
 	if err := model.Create(ctx, &matchB); err != nil {
 		t.Fatalf("create matchB: %v", err)
 	}
+	champB := models.Championship{
+		UserID: userB.ID,
+		Name:   "Copa B",
+		City:   "Curitiba",
+		Status: models.ChampionshipStatusDraft,
+		Rules:  db.NewJSON(models.DefaultChampionshipRules()),
+	}
+	if err := model.Create(ctx, &champB); err != nil {
+		t.Fatalf("create champB: %v", err)
+	}
 
 	playerTokB, err := EnablePlayerPublicLink(ctxB, playerB.ID)
 	if err != nil {
@@ -124,6 +134,10 @@ func TestUpdatePublicLinkColumnsCrossTenantBlocked(t *testing.T) {
 	matchTokB, err := EnableMatchPublicLink(ctxB, matchB.ID)
 	if err != nil {
 		t.Fatalf("EnableMatchPublicLink(B): %v", err)
+	}
+	champTokB, err := EnableChampionshipPublicLink(ctxB, champB.ID)
+	if err != nil {
+		t.Fatalf("EnableChampionshipPublicLink(B): %v", err)
 	}
 
 	type tokenCols struct {
@@ -144,6 +158,7 @@ func TestUpdatePublicLinkColumnsCrossTenantBlocked(t *testing.T) {
 	}
 	beforePlayer := readCols("players", playerB.ID)
 	beforeMatch := readCols("matches", matchB.ID)
+	beforeChamp := readCols("championships", champB.ID)
 
 	// Acting as tenant A with tenant B's resource IDs must affect 0 rows and mutate nothing.
 	for _, attempt := range []db.Values{
@@ -157,6 +172,10 @@ func TestUpdatePublicLinkColumnsCrossTenantBlocked(t *testing.T) {
 		affectedM, err := updatePublicLinkColumns[models.HockeyMatch](ctxA, matchB.ID, attempt)
 		if err != nil || affectedM != 0 {
 			t.Fatalf("cross-tenant match updatePublicLinkColumns affected=%d err=%v, want 0/nil", affectedM, err)
+		}
+		affectedC, err := updatePublicLinkColumns[models.Championship](ctxA, champB.ID, attempt)
+		if err != nil || affectedC != 0 {
+			t.Fatalf("cross-tenant championship updatePublicLinkColumns affected=%d err=%v, want 0/nil", affectedC, err)
 		}
 	}
 
@@ -172,12 +191,21 @@ func TestUpdatePublicLinkColumnsCrossTenantBlocked(t *testing.T) {
 		!afterMatch.PublicEnabledAt.Equal(*beforeMatch.PublicEnabledAt) {
 		t.Fatalf("tenant A mutated match B public link columns: before=%+v after=%+v", beforeMatch, afterMatch)
 	}
+	afterChamp := readCols("championships", champB.ID)
+	if *afterChamp.PublicTokenHash != *beforeChamp.PublicTokenHash ||
+		*afterChamp.PublicTokenEnc != *beforeChamp.PublicTokenEnc ||
+		!afterChamp.PublicEnabledAt.Equal(*beforeChamp.PublicEnabledAt) {
+		t.Fatalf("tenant A mutated championship B public link columns: before=%+v after=%+v", beforeChamp, afterChamp)
+	}
 
 	if _, err := ResolvePublicPlayer(ctx, playerTokB); err != nil {
 		t.Fatalf("player B public token stopped resolving after cross-tenant attempt: %v", err)
 	}
 	if _, err := ResolvePublicMatch(ctx, matchTokB); err != nil {
 		t.Fatalf("match B public token stopped resolving after cross-tenant attempt: %v", err)
+	}
+	if _, err := ResolvePublicChampionship(ctx, champTokB); err != nil {
+		t.Fatalf("championship B public token stopped resolving after cross-tenant attempt: %v", err)
 	}
 
 	// Positive control: tenant B can clear its own columns via updatePublicLinkColumns.

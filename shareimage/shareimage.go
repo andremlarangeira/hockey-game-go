@@ -96,6 +96,43 @@ type PlayerData struct {
 	SecondaryColor string
 }
 
+// ChampionshipData holds already-resolved championship overview details for pure PNG rendering without DB access.
+type ChampionshipData struct {
+	Name           string
+	City           string
+	Venue          string
+	StatusLabel    string
+	PrimaryColor   string
+	SecondaryColor string
+	TeamsCount     int
+	TotalGames     int
+	FinishedGames  int
+	TotalGoals     int
+	ChampionName   string
+	HasLiveGame    bool
+}
+
+// ChampionshipGameData holds already-resolved championship game details for pure PNG rendering without DB access.
+type ChampionshipGameData struct {
+	ChampionshipName  string
+	PhaseLabel        string
+	GroupCode         string
+	StatusLabel       string
+	HomeName          string
+	HomeColor         string
+	HomeScore         int
+	AwayName          string
+	AwayColor         string
+	AwayScore         int
+	IsBye             bool
+	WentToOvertime    bool
+	WentToShootout    bool
+	HomeShootoutScore int
+	AwayShootoutScore int
+	DateLabel         string
+	Scorers           []string
+}
+
 type parsedFonts struct {
 	barlowBold      *opentype.Font
 	jakartaBold     *opentype.Font
@@ -550,6 +587,175 @@ func RenderPlayer(data PlayerData) ([]byte, error) {
 	drawCenteredText(dst, faces.jakartaSemi18, ColorMuted, lastLabel, 600, 496, 720)
 
 	drawText(dst, faces.jakartaSemi16, ColorMuted, "Cartão de estatísticas compartilhável", 240, 548)
+
+	return encodePNG(dst)
+}
+
+// RenderChampionship renders a fixed 1200x630 PNG share card for a public championship overview.
+func RenderChampionship(data ChampionshipData) ([]byte, error) {
+	fonts, err := getFonts()
+	if err != nil {
+		return nil, err
+	}
+	faces, err := acquireFaceSet(fonts)
+	if err != nil {
+		return nil, err
+	}
+	defer faceSetPool.Put(faces)
+
+	dst := rgbaPool.Get().(*image.RGBA)
+	defer rgbaPool.Put(dst)
+	fillRect(dst, image.Rect(0, 0, Width, Height), ColorNavy)
+
+	primary := ParseHexColor(data.PrimaryColor, DefaultPrimaryHex)
+	secondary := ParseHexColor(data.SecondaryColor, DefaultSecondaryHex)
+
+	fillRect(dst, image.Rect(0, 0, 140, Height), primary)
+	fillRect(dst, image.Rect(1060, 0, Width, Height), secondary)
+	fillRect(dst, image.Rect(200, 50, 1000, 580), ColorCardBg)
+	fillRect(dst, image.Rect(200, 50, 1000, 60), primary)
+	fillRect(dst, image.Rect(200, 570, 1000, 580), secondary)
+
+	drawText(dst, faces.barlow28, ColorWhite, "HOCKEY GAME", 240, 106)
+
+	badgeParts := []string{"CAMPEONATO"}
+	if status := sanitizeForFont(data.StatusLabel, MaxTextRunes, fonts.jakartaSemiBold); status != "" {
+		badgeParts = append(badgeParts, strings.ToUpper(status))
+	}
+	if data.HasLiveGame {
+		badgeParts = append(badgeParts, "AO VIVO")
+	}
+	badge := fitText(faces.jakartaSemi16, strings.Join(badgeParts, " · "), 720)
+	drawText(dst, faces.jakartaSemi16, ColorMuted, badge, 240, 134)
+
+	name := sanitizeForFont(data.Name, MaxTextRunes, fonts.barlowBold)
+	if name == "" {
+		name = "Campeonato"
+	}
+	drawCenteredText(dst, faces.barlow48, ColorWhite, name, 600, 218, 720)
+
+	locationParts := make([]string, 0, 2)
+	if city := sanitizeForFont(data.City, MaxTextRunes, fonts.jakartaBold); city != "" {
+		locationParts = append(locationParts, city)
+	}
+	if venue := sanitizeForFont(data.Venue, MaxTextRunes, fonts.jakartaBold); venue != "" {
+		locationParts = append(locationParts, venue)
+	}
+	if len(locationParts) > 0 {
+		location := sanitizeForFont(strings.Join(locationParts, " · "), MaxTextRunes, fonts.jakartaBold)
+		drawCenteredText(dst, faces.jakartaBold22, secondary, location, 600, 268, 720)
+	}
+
+	statsLine := fmt.Sprintf("%d EQUIPES   %d/%d JOGOS   %d GOLS", data.TeamsCount, data.FinishedGames, data.TotalGames, data.TotalGoals)
+	drawCenteredText(dst, faces.barlow44, ColorWhite, statsLine, 600, 366, 720)
+
+	callout := "Em disputa"
+	if champ := sanitizeForFont(data.ChampionName, MaxTextRunes, fonts.barlowBold); champ != "" {
+		callout = "CAMPEÃO: " + champ
+	} else if status := sanitizeForFont(data.StatusLabel, MaxTextRunes, fonts.barlowBold); status != "" {
+		callout = status
+	}
+	callout = sanitizeForFont(callout, MaxTextRunes, fonts.barlowBold)
+	drawCenteredText(dst, faces.barlow30, secondary, callout, 600, 444, 720)
+
+	drawText(dst, faces.jakartaSemi16, ColorMuted, "Classificação, jogos e estatísticas", 240, 548)
+
+	return encodePNG(dst)
+}
+
+// RenderChampionshipGame renders a fixed 1200x630 PNG share card for a public championship game.
+func RenderChampionshipGame(data ChampionshipGameData) ([]byte, error) {
+	fonts, err := getFonts()
+	if err != nil {
+		return nil, err
+	}
+	faces, err := acquireFaceSet(fonts)
+	if err != nil {
+		return nil, err
+	}
+	defer faceSetPool.Put(faces)
+
+	dst := rgbaPool.Get().(*image.RGBA)
+	defer rgbaPool.Put(dst)
+	fillRect(dst, image.Rect(0, 0, Width, Height), ColorNavy)
+
+	homeCol := ParseHexColor(data.HomeColor, DefaultPrimaryHex)
+	awayCol := ParseHexColor(data.AwayColor, DefaultSecondaryHex)
+	fillRect(dst, image.Rect(0, 0, 180, Height), homeCol)
+	fillRect(dst, image.Rect(1020, 0, Width, Height), awayCol)
+
+	champTitle := sanitizeForFont(data.ChampionshipName, MaxTextRunes, fonts.barlowBold)
+	if champTitle == "" {
+		champTitle = "HOCKEY GAME"
+	}
+	drawText(dst, faces.barlow30, ColorWhite, fitText(faces.barlow30, champTitle, 780), 200, 66)
+
+	subParts := make([]string, 0, 3)
+	if phase := sanitizeForFont(data.PhaseLabel, MaxTextRunes, fonts.jakartaSemiBold); phase != "" {
+		subParts = append(subParts, phase)
+	}
+	if group := sanitizeForFont(data.GroupCode, MaxTextRunes, fonts.jakartaSemiBold); group != "" {
+		subParts = append(subParts, "Grupo "+group)
+	}
+	if status := sanitizeForFont(data.StatusLabel, MaxTextRunes, fonts.jakartaSemiBold); status != "" {
+		subParts = append(subParts, status)
+	}
+	if len(subParts) > 0 {
+		subLine := sanitizeForFont(strings.Join(subParts, " · "), MaxTextRunes, fonts.jakartaSemiBold)
+		drawText(dst, faces.jakartaSemi18, ColorMuted, fitText(faces.jakartaSemi18, subLine, 780), 200, 100)
+	}
+
+	homeName := sanitizeForFont(data.HomeName, MaxTextRunes, fonts.barlowBold)
+	if homeName == "" {
+		homeName = "A definir"
+	}
+	awayName := sanitizeForFont(data.AwayName, MaxTextRunes, fonts.barlowBold)
+	if awayName == "" {
+		awayName = "A definir"
+	}
+	drawCenteredText(dst, faces.barlow42, ColorWhite, homeName, 390, 205, 340)
+	drawCenteredText(dst, faces.barlow42, ColorWhite, awayName, 810, 205, 340)
+
+	scoreText := fmt.Sprintf("%d  x  %d", data.HomeScore, data.AwayScore)
+	if data.IsBye {
+		scoreText = "BYE"
+	}
+	drawCenteredText(dst, faces.barlow84, ColorWhite, scoreText, 600, 310, 780)
+
+	detailLine := ""
+	switch {
+	case data.WentToShootout && data.WentToOvertime:
+		detailLine = fmt.Sprintf("Prorrogação · Pênaltis %d-%d", data.HomeShootoutScore, data.AwayShootoutScore)
+	case data.WentToShootout:
+		detailLine = fmt.Sprintf("Pênaltis %d-%d", data.HomeShootoutScore, data.AwayShootoutScore)
+	case data.WentToOvertime:
+		detailLine = "Prorrogação"
+	default:
+		detailLine = sanitizeForFont(data.DateLabel, MaxTextRunes, fonts.jakartaSemiBold)
+		if detailLine == "" {
+			detailLine = "Partida do campeonato"
+		}
+	}
+	drawCenteredText(dst, faces.jakartaSemi24, ColorMuted, detailLine, 600, 388, 780)
+
+	scorers := make([]string, 0, MaxMatchScorers)
+	for _, s := range data.Scorers {
+		clean := sanitizeForFont(s, MaxTextRunes, fonts.jakartaBold)
+		if clean == "" {
+			continue
+		}
+		scorers = append(scorers, clean)
+		if len(scorers) == MaxMatchScorers {
+			break
+		}
+	}
+	if len(scorers) > 0 {
+		drawText(dst, faces.jakartaBold18, ColorMuted, "ARTILHEIROS", 200, 476)
+		scorersLine := sanitizeForFont(strings.Join(scorers, " · "), MaxTextRunes, fonts.jakartaBold)
+		drawCenteredText(dst, faces.jakartaBold24, ColorWhite, scorersLine, 600, 522, 780)
+	}
+
+	drawText(dst, faces.jakartaSemi18, ColorMuted, "Placar do campeonato", 200, 582)
 
 	return encodePNG(dst)
 }

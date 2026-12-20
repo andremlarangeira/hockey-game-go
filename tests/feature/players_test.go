@@ -120,7 +120,7 @@ func TestPlayerLevelBelowOneAndOutOfRangeFail(t *testing.T) {
 func TestPlayerMissingPresentRejectedWith422OnStoreAndUpdate(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	existing := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	existing := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Presente Intacto"
 		p.JerseyNumber = 15
 		p.Present = true
@@ -342,12 +342,12 @@ func TestPlayerArchivePreservesPhotoAndAllowsRestore(t *testing.T) {
 func TestArchivedPlayerIsIgnoredByPresenceAndSync(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	active := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	active := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ativo"
 		p.JerseyNumber = 10
 		p.Present = true
 	})
-	archived := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archived := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Veterano Arquivado"
 		p.JerseyNumber = 99
 		p.Present = true
@@ -393,12 +393,12 @@ func TestArchivedPlayerIsIgnoredByPresenceAndSync(t *testing.T) {
 func TestPlayerMassAndIndividualPresenceOnlyAffectOwnTeam(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	player := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 		p.Present = true
 	})
 	other := client.Create(factories.User)
-	otherPlayer := client.Create(factories.Player.For("user", other), func(p *models.Player) {
+	otherPlayer := client.Create(factories.Player.For(other, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 		p.Present = true
 	})
@@ -427,12 +427,12 @@ func TestPlayerSyncPresenceLastWriteWinsAndIdempotent(t *testing.T) {
 	now := client.Now().UTC()
 	newer := now.Add(time.Minute)
 
-	player := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	player := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 		p.Present = true
 		p.PresenceChangedAt = &newer
 	})
-	otherPlayer := client.Create(factories.Player.For("user", other), func(p *models.Player) {
+	otherPlayer := client.Create(factories.Player.For(other, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 		p.Present = true
 	})
@@ -558,20 +558,20 @@ func TestPlayersIndexInertiaPropsContractMatchesFrontendTypes(t *testing.T) {
 	team := client.Create(factories.User)
 
 	photo := fmt.Sprintf("jogadores/%d/sample.png", team.ID)
-	p1 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p1 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bruno"
 		p.JerseyNumber = 7
 		p.Level = numeric.MustParse("4.5")
 		p.Present = true
 		p.PhotoPath = &photo
 	})
-	p2 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p2 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("3.0")
 		p.Present = false
 	})
-	p3 := client.Create(factories.Player.For("user", team).State(factories.ArchivedPlayer), func(p *models.Player) {
+	p3 := client.Create(factories.Player.For(team, "user").State(factories.ArchivedPlayer), func(p *models.Player) {
 		p.Name = "Zeca Arquivado"
 		p.JerseyNumber = 99
 		p.Level = numeric.MustParse("2.5")

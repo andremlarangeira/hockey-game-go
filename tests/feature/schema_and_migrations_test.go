@@ -273,14 +273,14 @@ func TestChampionshipSchemaIsolatesAllSixModelsByTenant(t *testing.T) {
 func TestChampionshipTeamNameUniquePerChampionship(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	champ1 := client.Create(factories.Championship.For("user", user), func(c *models.Championship) { c.Name = "Copa Verão" })
-	champ2 := client.Create(factories.Championship.For("user", user), func(c *models.Championship) { c.Name = "Copa Inverno" })
+	champ1 := client.Create(factories.Championship.For(user, "user"), func(c *models.Championship) { c.Name = "Copa Verão" })
+	champ2 := client.Create(factories.Championship.For(user, "user"), func(c *models.Championship) { c.Name = "Copa Inverno" })
 
-	client.Create(factories.ChampionshipTeam.For("championship", champ1), func(team *models.ChampionshipTeam) {
+	client.Create(factories.ChampionshipTeam.For(champ1, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Tigres do Sul"
 	})
-	client.Create(factories.ChampionshipTeam.For("championship", champ2), func(team *models.ChampionshipTeam) {
+	client.Create(factories.ChampionshipTeam.For(champ2, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Tigres do Sul"
 	})
@@ -300,11 +300,11 @@ func TestChampionshipTeamNameUniquePerChampionship(t *testing.T) {
 func TestChampionshipTeamGroupDrawOrderUniquePerGroup(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	champ := client.Create(factories.Championship.For("user", user))
+	champ := client.Create(factories.Championship.For(user, "user"))
 	groupA := "A"
 	order1 := 1
 
-	client.Create(factories.ChampionshipTeam.For("championship", champ), func(team *models.ChampionshipTeam) {
+	client.Create(factories.ChampionshipTeam.For(champ, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Time 1"
 		team.GroupCode = &groupA
@@ -330,23 +330,23 @@ func TestChampionshipPlayerJerseyNumberUniquePerTeam(t *testing.T) {
 	user := client.Create(factories.User)
 
 	// Casual pickup player wearing #10 does not conflict with championship rosters.
-	client.Create(factories.Player.For("user", user), func(p *models.Player) {
+	client.Create(factories.Player.For(user, "user"), func(p *models.Player) {
 		p.Name = "Peladeiro Dez"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.0")
 	})
 
-	champ := client.Create(factories.Championship.For("user", user))
-	tigres := client.Create(factories.ChampionshipTeam.For("championship", champ), func(team *models.ChampionshipTeam) {
+	champ := client.Create(factories.Championship.For(user, "user"))
+	tigres := client.Create(factories.ChampionshipTeam.For(champ, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Tigres"
 	})
-	lobos := client.Create(factories.ChampionshipTeam.For("championship", champ), func(team *models.ChampionshipTeam) {
+	lobos := client.Create(factories.ChampionshipTeam.For(champ, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Lobos"
 	})
 
-	client.Create(factories.ChampionshipPlayer.For("team", tigres), func(p *models.ChampionshipPlayer) {
+	client.Create(factories.ChampionshipPlayer.For(tigres, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = champ.ID
 		p.Name = "Camisa 10 Tigres"
@@ -354,7 +354,7 @@ func TestChampionshipPlayerJerseyNumberUniquePerTeam(t *testing.T) {
 		p.Position = models.PlayerPositionForward
 	})
 
-	lobosTen := client.Create(factories.ChampionshipPlayer.For("team", lobos), func(p *models.ChampionshipPlayer) {
+	lobosTen := client.Create(factories.ChampionshipPlayer.For(lobos, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = champ.ID
 		p.Name = "Camisa 10 Lobos"
@@ -382,19 +382,19 @@ func TestChampionshipPlayerJerseyNumberUniquePerTeam(t *testing.T) {
 func TestChampionshipGameSlotKeyAndFixtureUniques(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	champ1 := client.Create(factories.Championship.For("user", user))
-	champ2 := client.Create(factories.Championship.For("user", user))
-	t1 := client.Create(factories.ChampionshipTeam.For("championship", champ1), func(team *models.ChampionshipTeam) {
+	champ1 := client.Create(factories.Championship.For(user, "user"))
+	champ2 := client.Create(factories.Championship.For(user, "user"))
+	t1 := client.Create(factories.ChampionshipTeam.For(champ1, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Tigres"
 	})
-	t2 := client.Create(factories.ChampionshipTeam.For("championship", champ1), func(team *models.ChampionshipTeam) {
+	t2 := client.Create(factories.ChampionshipTeam.For(champ1, "championship"), func(team *models.ChampionshipTeam) {
 		team.UserID = user.ID
 		team.Name = "Lobos"
 	})
 
 	groupA := "A"
-	client.Create(factories.ChampionshipGame.For("championship", champ1), func(g *models.ChampionshipGame) {
+	client.Create(factories.ChampionshipGame.For(champ1, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user.ID
 		g.Phase = models.GamePhaseGroup
 		g.GroupCode = &groupA
@@ -405,7 +405,7 @@ func TestChampionshipGameSlotKeyAndFixtureUniques(t *testing.T) {
 	})
 
 	// Same slot_key in a different championship is allowed.
-	client.Create(factories.ChampionshipGame.For("championship", champ2), func(g *models.ChampionshipGame) {
+	client.Create(factories.ChampionshipGame.For(champ2, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user.ID
 		g.Phase = models.GamePhaseSemiFinal
 		g.GroupCode = nil
@@ -478,7 +478,7 @@ func TestChampionshipRulesRoundTripPreservesAllFieldsAndEnums(t *testing.T) {
 		MaxAssistsPerGoal:     1,
 	}
 
-	champ := client.Create(factories.Championship.For("user", user), func(c *models.Championship) {
+	champ := client.Create(factories.Championship.For(user, "user"), func(c *models.Championship) {
 		c.Status = models.ChampionshipStatusDraft
 		c.Rules = db.NewJSON(customRules)
 	})
@@ -509,13 +509,13 @@ func TestChampionshipRulesRoundTripPreservesAllFieldsAndEnums(t *testing.T) {
 func TestChampionshipGameEventsSoftDeletePreservesAuditHistory(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	champ := client.Create(factories.Championship.For("user", user))
-	game := client.Create(factories.ChampionshipGame.For("championship", champ), func(g *models.ChampionshipGame) {
+	champ := client.Create(factories.Championship.For(user, "user"))
+	game := client.Create(factories.ChampionshipGame.For(champ, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user.ID
 		g.Status = models.GameStatusLive
 	})
 
-	ev := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+	ev := client.Create(factories.ChampionshipGameEvent.For(game, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = user.ID
 		e.ChampionshipID = champ.ID
 	})
@@ -561,11 +561,11 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	user2 := client.Create(factories.User)
 
 	// players(user_id, jersey_number)
-	p1 := client.Create(factories.Player.For("user", user1), func(p *models.Player) {
+	p1 := client.Create(factories.Player.For(user1, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 	})
 	// Different user with same jersey is allowed.
-	client.Create(factories.Player.For("user", user2), func(p *models.Player) {
+	client.Create(factories.Player.For(user2, "user"), func(p *models.Player) {
 		p.JerseyNumber = 10
 	})
 	dupPlayer := models.NewPlayer("Duplicado", 10, numeric.MustParse("3.0"))
@@ -576,7 +576,7 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 
 	// matches(user_id, client_uuid): same client_uuid allowed across tenants, rejected within same tenant, multiple NULLs allowed.
 	matchUUID := uuid.NewV7()
-	m1 := client.Create(factories.HockeyMatch.For("user", user1), func(m *models.HockeyMatch) {
+	m1 := client.Create(factories.HockeyMatch.For(user1, "user"), func(m *models.HockeyMatch) {
 		m.ClientUUID = &matchUUID
 	})
 	otherTenantMatch := models.HockeyMatch{
@@ -609,7 +609,7 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	}
 
 	// match_players(match_id, player_id)
-	client.Create(factories.MatchPlayer.For("hockey_match", m1), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(m1, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = user1.ID
 		mp.PlayerID = &p1.ID
 	})
@@ -621,12 +621,12 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	}
 
 	// championship_game_events(championship_game_id, client_uuid)
-	champ := client.Create(factories.Championship.For("user", user1))
-	game := client.Create(factories.ChampionshipGame.For("championship", champ), func(g *models.ChampionshipGame) {
+	champ := client.Create(factories.Championship.For(user1, "user"))
+	game := client.Create(factories.ChampionshipGame.For(champ, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user1.ID
 	})
 	evUUID := uuid.NewV7()
-	client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+	client.Create(factories.ChampionshipGameEvent.For(game, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = user1.ID
 		e.ChampionshipID = champ.ID
 		e.ClientUUID = &evUUID
@@ -648,7 +648,7 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	if err := model.Update(ctx, &p1, db.Values{"public_token_hash": playerHash}); err != nil {
 		t.Fatalf("set player public_token_hash: %v", err)
 	}
-	p2 := client.Create(factories.Player.For("user", user2))
+	p2 := client.Create(factories.Player.For(user2, "user"))
 	if err := model.Update(ctx, &p2, db.Values{"public_token_hash": playerHash}); !db.IsUniqueViolation(err) {
 		t.Fatalf("expected unique violation on players.public_token_hash, got %v", err)
 	}
@@ -657,7 +657,7 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	if err := model.Update(ctx, &m1, db.Values{"public_token_hash": matchHash}); err != nil {
 		t.Fatalf("set match public_token_hash: %v", err)
 	}
-	m2 := client.Create(factories.HockeyMatch.For("user", user2))
+	m2 := client.Create(factories.HockeyMatch.For(user2, "user"))
 	if err := model.Update(ctx, &m2, db.Values{"public_token_hash": matchHash}); !db.IsUniqueViolation(err) {
 		t.Fatalf("expected unique violation on matches.public_token_hash, got %v", err)
 	}
@@ -666,7 +666,7 @@ func TestSchemaEnforcesDomainUniqueConstraints(t *testing.T) {
 	if err := model.Update(ctx, &champ, db.Values{"public_token_hash": champHash}); err != nil {
 		t.Fatalf("set championship public_token_hash: %v", err)
 	}
-	champ2 := client.Create(factories.Championship.For("user", user2))
+	champ2 := client.Create(factories.Championship.For(user2, "user"))
 	if err := model.Update(ctx, &champ2, db.Values{"public_token_hash": champHash}); !db.IsUniqueViolation(err) {
 		t.Fatalf("expected unique violation on championships.public_token_hash, got %v", err)
 	}
@@ -701,15 +701,15 @@ func TestSchemaEnforcesForeignKeyCascadesAndSetNull(t *testing.T) {
 
 	// 2. Player delete sets goals.scorer_id/assist_id and match_players.player_id to NULL without deleting rows.
 	user := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", user), func(p *models.Player) { p.JerseyNumber = 11 })
-	assist := client.Create(factories.Player.For("user", user), func(p *models.Player) { p.JerseyNumber = 12 })
-	match := client.Create(factories.HockeyMatch.For("user", user))
-	goal := client.Create(factories.Goal.For("hockey_match", match), func(g *models.Goal) {
+	scorer := client.Create(factories.Player.For(user, "user"), func(p *models.Player) { p.JerseyNumber = 11 })
+	assist := client.Create(factories.Player.For(user, "user"), func(p *models.Player) { p.JerseyNumber = 12 })
+	match := client.Create(factories.HockeyMatch.For(user, "user"))
+	goal := client.Create(factories.Goal.For(match, "hockey_match"), func(g *models.Goal) {
 		g.UserID = user.ID
 		g.ScorerID = &scorer.ID
 		g.AssistID = &assist.ID
 	})
-	mp := client.Create(factories.MatchPlayer.For("hockey_match", match), func(m *models.MatchPlayer) {
+	mp := client.Create(factories.MatchPlayer.For(match, "hockey_match"), func(m *models.MatchPlayer) {
 		m.UserID = user.ID
 		m.PlayerID = &scorer.ID
 	})
@@ -745,29 +745,29 @@ func TestSchemaEnforcesForeignKeyCascadesAndSetNull(t *testing.T) {
 	client.AssertModelMissing(&mp)
 
 	// 4. ChampionshipTeam / ChampionshipPlayer / ChampionshipGame nullOnDelete & cascade behavior.
-	champ := client.Create(factories.Championship.For("user", user))
-	homeTeam := client.Create(factories.ChampionshipTeam.For("championship", champ), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
-	awayTeam := client.Create(factories.ChampionshipTeam.For("championship", champ), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
-	cp1 := client.Create(factories.ChampionshipPlayer.For("team", homeTeam), func(p *models.ChampionshipPlayer) {
+	champ := client.Create(factories.Championship.For(user, "user"))
+	homeTeam := client.Create(factories.ChampionshipTeam.For(champ, "championship"), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
+	awayTeam := client.Create(factories.ChampionshipTeam.For(champ, "championship"), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
+	cp1 := client.Create(factories.ChampionshipPlayer.For(homeTeam, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = champ.ID
 	})
-	cp2 := client.Create(factories.ChampionshipPlayer.For("team", awayTeam), func(p *models.ChampionshipPlayer) {
+	cp2 := client.Create(factories.ChampionshipPlayer.For(awayTeam, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = champ.ID
 	})
-	cp3 := client.Create(factories.ChampionshipPlayer.For("team", awayTeam), func(p *models.ChampionshipPlayer) {
+	cp3 := client.Create(factories.ChampionshipPlayer.For(awayTeam, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = champ.ID
 	})
 
-	game := client.Create(factories.ChampionshipGame.For("championship", champ), func(g *models.ChampionshipGame) {
+	game := client.Create(factories.ChampionshipGame.For(champ, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user.ID
 		g.HomeTeamID = &homeTeam.ID
 		g.AwayTeamID = &awayTeam.ID
 		g.WinnerTeamID = &homeTeam.ID
 	})
-	ev := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+	ev := client.Create(factories.ChampionshipGameEvent.For(game, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = user.ID
 		e.ChampionshipID = champ.ID
 		e.TeamID = &homeTeam.ID
@@ -775,7 +775,7 @@ func TestSchemaEnforcesForeignKeyCascadesAndSetNull(t *testing.T) {
 		e.FirstAssistPlayerID = &cp2.ID
 		e.SecondAssistPlayerID = &cp3.ID
 	})
-	audit := client.Create(factories.ChampionshipAuditLog.For("championship", champ), func(a *models.ChampionshipAuditLog) {
+	audit := client.Create(factories.ChampionshipAuditLog.For(champ, "championship"), func(a *models.ChampionshipAuditLog) {
 		a.UserID = user.ID
 		a.ActorUserID = user.ID
 		a.ChampionshipGameID = &game.ID
@@ -830,28 +830,28 @@ func TestSchemaEnforcesForeignKeyCascadesAndSetNull(t *testing.T) {
 	}
 
 	// 5. Deleting User cascades all remaining domain tables for that user.
-	userChamp := client.Create(factories.Championship.For("user", user))
-	userTeam := client.Create(factories.ChampionshipTeam.For("championship", userChamp), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
-	userChampPlayer := client.Create(factories.ChampionshipPlayer.For("team", userTeam), func(p *models.ChampionshipPlayer) {
+	userChamp := client.Create(factories.Championship.For(user, "user"))
+	userTeam := client.Create(factories.ChampionshipTeam.For(userChamp, "championship"), func(team *models.ChampionshipTeam) { team.UserID = user.ID })
+	userChampPlayer := client.Create(factories.ChampionshipPlayer.For(userTeam, "team"), func(p *models.ChampionshipPlayer) {
 		p.UserID = user.ID
 		p.ChampionshipID = userChamp.ID
 	})
-	userGame := client.Create(factories.ChampionshipGame.For("championship", userChamp), func(g *models.ChampionshipGame) {
+	userGame := client.Create(factories.ChampionshipGame.For(userChamp, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = user.ID
 	})
-	userEvent := client.Create(factories.ChampionshipGameEvent.For("game", userGame), func(e *models.ChampionshipGameEvent) {
+	userEvent := client.Create(factories.ChampionshipGameEvent.For(userGame, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = user.ID
 		e.ChampionshipID = userChamp.ID
 	})
-	userAudit := client.Create(factories.ChampionshipAuditLog.For("championship", userChamp), func(a *models.ChampionshipAuditLog) {
+	userAudit := client.Create(factories.ChampionshipAuditLog.For(userChamp, "championship"), func(a *models.ChampionshipAuditLog) {
 		a.UserID = user.ID
 		a.ActorUserID = user.ID
 		a.ChampionshipGameID = &userGame.ID
 	})
-	userPlayer := client.Create(factories.Player.For("user", user))
-	userMatch := client.Create(factories.HockeyMatch.For("user", user))
-	userGoal := client.Create(factories.Goal.For("hockey_match", userMatch), func(g *models.Goal) { g.UserID = user.ID })
-	userMP := client.Create(factories.MatchPlayer.For("hockey_match", userMatch), func(m *models.MatchPlayer) {
+	userPlayer := client.Create(factories.Player.For(user, "user"))
+	userMatch := client.Create(factories.HockeyMatch.For(user, "user"))
+	userGoal := client.Create(factories.Goal.For(userMatch, "hockey_match"), func(g *models.Goal) { g.UserID = user.ID })
+	userMP := client.Create(factories.MatchPlayer.For(userMatch, "hockey_match"), func(m *models.MatchPlayer) {
 		m.UserID = user.ID
 		m.PlayerID = &userPlayer.ID
 	})
@@ -883,7 +883,7 @@ func TestEncryptedPublicTokenRoundTrip(t *testing.T) {
 	enc := crypt.NewEncrypted(tokenPlain)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	player := client.Create(factories.Player.For("user", user), func(p *models.Player) {
+	player := client.Create(factories.Player.For(user, "user"), func(p *models.Player) {
 		p.PublicTokenHash = &tokenHash
 		p.PublicTokenEnc = &enc
 		p.PublicEnabledAt = &now
@@ -966,7 +966,7 @@ func TestPlayerZeroStructStoresPresentFalseWhileNewPlayerStoresTrue(t *testing.T
 	}
 
 	// 4. MatchPlayer zero vs NewMatchPlayer follows the same contract.
-	match := client.Create(factories.HockeyMatch.For("user", user))
+	match := client.Create(factories.HockeyMatch.For(user, "user"))
 	zeroMP := models.MatchPlayer{
 		MatchID:    match.ID,
 		PlayerName: "Zero Súmula",

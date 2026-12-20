@@ -38,15 +38,15 @@ func statsRankingByName(rows []map[string]any) map[string]map[string]any {
 func TestStatsIndexSumsGoalsAssistsAndOrdersByPointsGoalsAssistsName(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	first := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	first := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 10
 	})
-	second := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	second := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bia"
 		p.JerseyNumber = 11
 	})
-	third := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	third := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Caio"
 		p.JerseyNumber = 12
 	})
@@ -129,19 +129,19 @@ func TestStatsIndexSumsGoalsAssistsAndOrdersByPointsGoalsAssistsName(t *testing.
 func TestStatsIndexTiebreakersByGoalsAssistsAndAlphabeticalName(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	carlos := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	carlos := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Carlos"
 		p.JerseyNumber = 10
 	})
-	bruno := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	bruno := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bruno"
 		p.JerseyNumber = 11
 	})
-	diego := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	diego := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Diego"
 		p.JerseyNumber = 12
 	})
-	eduardo := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	eduardo := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Eduardo"
 		p.JerseyNumber = 13
 	})
@@ -193,25 +193,25 @@ func TestStatsIndexTiebreakersByGoalsAssistsAndAlphabeticalName(t *testing.T) {
 func TestStatsIndexCharacterizationGamesGoalsAssistsArchivedRemovedBenchAndIsolation(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	ana := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	ana := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
 		p.Present = true
 	})
-	bia := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	bia := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bia"
 		p.JerseyNumber = 11
 		p.Level = numeric.MustParse("4.0")
 		p.Present = true
 	})
-	archived := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archived := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Veterano"
 		p.JerseyNumber = 99
 		p.Level = numeric.MustParse("3.5")
 		p.Present = true
 	})
-	bench := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	bench := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Sem Jogo"
 		p.JerseyNumber = 50
 		p.Level = numeric.MustParse("2.0")
@@ -312,7 +312,7 @@ func TestStatsIndexCharacterizationGamesGoalsAssistsArchivedRemovedBenchAndIsola
 	client.ActingAs(&team).PostJSON("/partidas", match2Payload).AssertCreated()
 
 	otherTeam := client.Create(factories.User)
-	otherPlayer := client.Create(factories.Player.For("user", otherTeam), func(p *models.Player) {
+	otherPlayer := client.Create(factories.Player.For(otherTeam, "user"), func(p *models.Player) {
 		p.Name = "Invasor"
 	})
 	client.ActingAs(&otherTeam).PostJSON("/partidas", makeMatchPayload(t, client, otherTeam, otherPlayer, nil)).AssertCreated()
@@ -403,11 +403,11 @@ func TestStatsIndexAllPeriodAggregatesWithoutQueryingMatchesTable(t *testing.T) 
 	}), laraveltest.RefreshDatabase)
 
 	team := client.Create(factories.User)
-	first := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	first := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 10
 	})
-	second := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	second := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bia"
 		p.JerseyNumber = 11
 	})
@@ -433,7 +433,7 @@ func TestStatsIndexAllPeriodAggregatesWithoutQueryingMatchesTable(t *testing.T) 
 func TestStatsIndexMonthlyFilterRespectsDisplayTimezoneUTCBoundary(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	player := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Paulista"
 		p.JerseyNumber = 7
 	})
@@ -476,16 +476,16 @@ func TestStatsIndexMonthlyFilterRespectsDisplayTimezoneUTCBoundary(t *testing.T)
 func TestStatsIndexAttendanceTabCalculatesFrequencyAndMissingPlayers(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	present := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	present := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Assíduo"
 		p.JerseyNumber = 10
 	})
-	absent := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	absent := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ausente"
 		p.JerseyNumber = 82
 	})
 	archivedNow := time.Now().UTC()
-	archived := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archived := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Arquivado Fora"
 		p.JerseyNumber = 91
 		p.ArchivedAt = &archivedNow
@@ -538,31 +538,31 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 	// - "ana" BEFORE "Ana" (smaller ID for lowercase so O4 must break ties case-sensitively)
 	// - registered "Carlos" (positive ID) scored 1 goal, tying with orphan "Carlos" (negative ID, testing O3)
 	// - orphan "Zeca" seeded BEFORE "andré" so SQL ORDER BY returns Zeca first (testing O1 slices.Sort(orphanOrder))
-	pAnaLower := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	pAnaLower := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "ana"
 		p.JerseyNumber = 10
 	})
-	pAnaUpper := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	pAnaUpper := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 11
 	})
-	pBentoLower := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	pBentoLower := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "bento"
 		p.JerseyNumber = 12
 	})
-	pCarlos := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	pCarlos := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Carlos"
 		p.JerseyNumber = 15
 	})
 
 	tieTime := time.Date(2026, 6, 10, 21, 0, 0, 0, time.UTC)
-	m1 := client.Create(factories.HockeyMatch.For("user", team), func(m *models.HockeyMatch) {
+	m1 := client.Create(factories.HockeyMatch.For(team, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 3
 		m.AwayScore = 1
 		m.StartedAt = new(tieTime.Add(-30 * time.Minute))
 		m.FinishedAt = &tieTime
 	})
-	m2 := client.Create(factories.HockeyMatch.For("user", team), func(m *models.HockeyMatch) {
+	m2 := client.Create(factories.HockeyMatch.For(team, "user"), func(m *models.HockeyMatch) {
 		m.HomeScore = 1
 		m.AwayScore = 0
 		m.StartedAt = new(tieTime.Add(-30 * time.Minute))
@@ -578,7 +578,7 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 	}
 
 	// Registered pCarlos: 1 goal, 0 assists (1 pt).
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+	client.Create(factories.Goal.For(m1, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = &pCarlos.ID
@@ -590,7 +590,7 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 
 	// Orphan "Zeca" seeded before "andré" (and 'Z' < 'a' in ASCII, so OrphanGoals orders "Zeca" before "andré").
 	// Orphan "Carlos" (1 goal) ties pCarlos on Points/Goals/Assists/Name, testing final ID tie-breaker (negative ID < positive ID).
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+	client.Create(factories.Goal.For(m1, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideAway)
 		g.ScorerID = nil
@@ -599,7 +599,7 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 		g.AssistName = new("André")
 		g.RecordedAt = tieTime
 	})
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+	client.Create(factories.Goal.For(m1, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil
@@ -608,7 +608,7 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 		g.AssistName = new("ANDRÉ")
 		g.RecordedAt = tieTime
 	})
-	client.Create(factories.Goal.For("hockey_match", m1), func(g *models.Goal) {
+	client.Create(factories.Goal.For(m1, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil
@@ -620,21 +620,21 @@ func TestStatsAndMatchesDeterministicOrderingWithTies(t *testing.T) {
 
 	// Attendance: pAnaLower and pBentoLower never played (nil last_played_at);
 	// pAnaUpper and pCarlos played in m1 (m2 also has tieTime for pAnaUpper).
-	client.Create(factories.MatchPlayer.For("hockey_match", m1), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(m1, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = team.ID
 		mp.PlayerID = &pAnaUpper.ID
 		mp.PlayerName = pAnaUpper.Name
 		mp.Team = string(models.TeamSideHome)
 		mp.Present = true
 	})
-	client.Create(factories.MatchPlayer.For("hockey_match", m2), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(m2, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = team.ID
 		mp.PlayerID = &pAnaUpper.ID
 		mp.PlayerName = pAnaUpper.Name
 		mp.Team = string(models.TeamSideHome)
 		mp.Present = true
 	})
-	client.Create(factories.MatchPlayer.For("hockey_match", m1), func(mp *models.MatchPlayer) {
+	client.Create(factories.MatchPlayer.For(m1, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = team.ID
 		mp.PlayerID = &pCarlos.ID
 		mp.PlayerName = pCarlos.Name
@@ -715,15 +715,15 @@ func TestStatsAttendanceNeverPlayedCaseTieBreaker(t *testing.T) {
 	team := client.Create(factories.User)
 
 	// Create in exact order ana, Bento, Ana with zero matches.
-	p1 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p1 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "ana"
 		p.JerseyNumber = 10
 	})
-	p2 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p2 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bento"
 		p.JerseyNumber = 11
 	})
-	p3 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	p3 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ana"
 		p.JerseyNumber = 12
 	})

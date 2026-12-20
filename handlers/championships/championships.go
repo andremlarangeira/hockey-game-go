@@ -2,6 +2,7 @@ package championships
 
 import (
 	"go.laravel.com/inertia"
+	"go.laravel.com/urls"
 	"go.laravel.com/web"
 
 	champdomain "app/championships"
@@ -93,7 +94,22 @@ func Show(r *web.Request) *web.Response {
 		return FailOrNotFound(err)
 	}
 
-	props, err := ShowProps(r, championshipsvc.New(), champ)
+	publicLink := map[string]any{
+		"enabled": false,
+		"url":     nil,
+	}
+	if champ.PublicEnabledAt != nil && champ.PublicTokenEnc != nil && champ.PublicTokenEnc.Value != "" {
+		publicURL, err := urls.Route(r, "public.championships.show", "token", champ.PublicTokenEnc.Value)
+		if err != nil {
+			return web.Fail(err)
+		}
+		publicLink = map[string]any{
+			"enabled": true,
+			"url":     publicURL,
+		}
+	}
+
+	props, err := ShowProps(r, championshipsvc.New(), champ, publicLink)
 	if err != nil {
 		return FailOrNotFound(err)
 	}

@@ -438,15 +438,15 @@ func TestTenancyRejectsForeignKeyToSoftDeletedRecord(t *testing.T) {
 	owner := client.Create(factories.User)
 	ctx := client.ActingAs(&owner).Context()
 
-	champ := client.Create(factories.Championship.For("user", owner))
-	game := client.Create(factories.ChampionshipGame.For("championship", champ), func(g *models.ChampionshipGame) {
+	champ := client.Create(factories.Championship.For(owner, "user"))
+	game := client.Create(factories.ChampionshipGame.For(champ, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = owner.ID
 	})
-	activeEv := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+	activeEv := client.Create(factories.ChampionshipGameEvent.For(game, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = owner.ID
 		e.ChampionshipID = champ.ID
 	})
-	deletedEv := client.Create(factories.ChampionshipGameEvent.For("game", game), func(e *models.ChampionshipGameEvent) {
+	deletedEv := client.Create(factories.ChampionshipGameEvent.For(game, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = owner.ID
 		e.ChampionshipID = champ.ID
 	})
@@ -597,19 +597,19 @@ func TestTenancyDeleteWhereAndHasForeignIDs(t *testing.T) {
 	}
 
 	// DeleteWhere on SoftDeletes model soft-deletes only own non-deleted rows.
-	champA := client.Create(factories.Championship.For("user", userA))
-	gameA := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) {
+	champA := client.Create(factories.Championship.For(userA, "user"))
+	gameA := client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = userA.ID
 	})
-	evA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+	evA := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = userA.ID
 		e.ChampionshipID = champA.ID
 	})
-	champB := client.Create(factories.Championship.For("user", userB))
-	gameB := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) {
+	champB := client.Create(factories.Championship.For(userB, "user"))
+	gameB := client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) {
 		g.UserID = userB.ID
 	})
-	evB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+	evB := client.Create(factories.ChampionshipGameEvent.For(gameB, "game"), func(e *models.ChampionshipGameEvent) {
 		e.UserID = userB.ID
 		e.ChampionshipID = champB.ID
 	})
@@ -637,15 +637,15 @@ func TestTenancyDeleteWhereAndHasForeignIDs(t *testing.T) {
 	}
 
 	// HasForeignIDs: own active/archived + non-existent = false; foreign active or archived = true.
-	ownActive := client.Create(factories.Player.For("user", userA), func(p *models.Player) { p.JerseyNumber = 1 })
+	ownActive := client.Create(factories.Player.For(userA, "user"), func(p *models.Player) { p.JerseyNumber = 1 })
 	now := client.Now()
-	ownArchived := client.Create(factories.Player.For("user", userA), func(p *models.Player) {
+	ownArchived := client.Create(factories.Player.For(userA, "user"), func(p *models.Player) {
 		p.JerseyNumber = 2
 		p.ArchivedAt = &now
 		p.Present = false
 	})
-	foreignActive := client.Create(factories.Player.For("user", userB), func(p *models.Player) { p.JerseyNumber = 1 })
-	foreignArchived := client.Create(factories.Player.For("user", userB), func(p *models.Player) {
+	foreignActive := client.Create(factories.Player.For(userB, "user"), func(p *models.Player) { p.JerseyNumber = 1 })
+	foreignArchived := client.Create(factories.Player.For(userB, "user"), func(p *models.Player) {
 		p.JerseyNumber = 2
 		p.ArchivedAt = &now
 		p.Present = false

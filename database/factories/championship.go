@@ -26,4 +26,4 @@ var Championship = factory.New(func(fake *factory.Faker) models.Championship {
 		Rules:                db.NewJSON(models.DefaultChampionshipRules()),
 		ManualTieResolutions: &emptyResolutions,
 	}
-}).For("user", User)
+}).For(User, "user")

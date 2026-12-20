@@ -62,14 +62,14 @@ func makeMatchPayload(t *testing.T, client *laraveltest.Client, team models.User
 		secondHome = *other
 		usedNumbers[secondHome.JerseyNumber] = true
 	} else {
-		secondHome = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+		secondHome = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 			p.Name = "Marcador Dois"
 			p.JerseyNumber = nextNumber(200)
 			p.Level = numeric.MustParse("3.0")
 		})
 	}
 
-	opponent := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	opponent := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Adversário"
 		p.JerseyNumber = nextNumber(100)
 		p.Level = numeric.MustParse("2.0")
@@ -158,12 +158,12 @@ func assertMatchPropsHaveNoPrivateData(t *testing.T, value any) {
 func TestMatchStoreSavesScoreRosterGoalsAndTimelineToTeam(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro"
 		p.JerseyNumber = 9
 		p.Level = numeric.MustParse("4.0")
 	})
-	other := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	other := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Marcador Dois"
 		p.JerseyNumber = 11
 		p.Level = numeric.MustParse("3.0")
@@ -223,11 +223,11 @@ func TestMatchStoreSavesScoreRosterGoalsAndTimelineToTeam(t *testing.T) {
 func TestMatchStoreCreatesMatchPlayersForWholeRosterWithPresentTrue(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	homePlayer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	homePlayer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Primeiro Casa"
 		p.JerseyNumber = 10
 	})
-	secondHomePlayer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	secondHomePlayer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Segundo jogador da casa"
 		p.JerseyNumber = 11
 	})
@@ -271,7 +271,7 @@ func TestMatchStoreCreatesMatchPlayersForWholeRosterWithPresentTrue(t *testing.T
 func TestMatchStoreSavesZeroGoalsMatch(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, scorer, nil)
 	payload["home_score"] = 0
 	payload["goals"] = []any{}
@@ -290,7 +290,7 @@ func TestMatchStoreSavesZeroGoalsMatch(t *testing.T) {
 func TestMatchStoreRejectsInconsistentScoreSelfAssistAndValidationErrorsPtBR(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, scorer, nil)
 
 	// Self-assist rejected.
@@ -357,11 +357,11 @@ func TestMatchStoreRejectsInconsistentScoreSelfAssistAndValidationErrorsPtBR(t *
 func TestMatchStatsCountGoalsAndAssists(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro"
 		p.JerseyNumber = 10
 	})
-	assist := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Assistente"
 		p.JerseyNumber = 12
 	})
@@ -454,7 +454,7 @@ func TestMatchCreateDefaultSettingsSoundsWavContentTypeAndTeamColorsWithFallback
 func TestMatchStoreSavesCustomPeriodMinutes(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, scorer, nil)
 	payload["settings"].(map[string]any)["minutes"] = 2
 	payload["goals"].([]any)[0].(map[string]any)["remaining_seconds"] = 95
@@ -474,7 +474,7 @@ func TestMatchStoreSavesCustomPeriodMinutes(t *testing.T) {
 func TestMatchStoreAcceptsRenamedPlayerInOfflineRoster(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, scorer, nil)
 
 	ctx := client.ActingAs(&team).Context()
@@ -495,7 +495,7 @@ func TestMatchStoreDeduplicatesSameClientUUIDAcrossJSONInertiaAndHTML(t *testing
 		"APP_URL": "http://127.0.0.1:8000",
 	}))
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 
 	uuidStr := uuid.New().String()
 	payload := makeMatchPayload(t, client, team, scorer, nil)
@@ -582,7 +582,7 @@ func TestMatchStoreClientUUIDRaceConditionViaHook(t *testing.T) {
 		"APP_URL": "http://127.0.0.1:8000",
 	}))
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 
 	uuidStr := uuid.New().String()
 	parsedUUID := uuid.MustParse(uuidStr)
@@ -645,7 +645,7 @@ func TestMatchStoreClientUUIDRaceConditionViaHook(t *testing.T) {
 func TestMatchStoreTransactionAtomicityRollbackOnMidFailure(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, scorer, nil)
 	payload["client_uuid"] = uuid.New().String()
 
@@ -673,11 +673,11 @@ func TestMatchStoreTransactionAtomicityRollbackOnMidFailure(t *testing.T) {
 func TestMatchStoreLargeRealisticPayloadWithinBodyLimit(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Goleador Maratonista"
 		p.JerseyNumber = 99
 	})
-	assist := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Assistente Maratonista"
 		p.JerseyNumber = 98
 	})
@@ -745,11 +745,11 @@ func TestMatchStoreLargeRealisticPayloadWithinBodyLimit(t *testing.T) {
 func TestMatchDestroyDeletesMatchGoalsMatchPlayersAndUpdatesStatsAndProtectsCrossTenant(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Goleador"
 		p.JerseyNumber = 10
 	})
-	assist := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Assistente"
 		p.JerseyNumber = 12
 	})
@@ -819,7 +819,7 @@ func TestMatchDestroyDeletesMatchGoalsMatchPlayersAndUpdatesStatsAndProtectsCros
 func TestMatchIndexFormatsDisplayTimezoneAndOrdersDesc(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 
 	payloadOld := makeMatchPayload(t, client, team, scorer, nil)
 	payloadOld["started_at"] = "2026-11-19T00:05:00Z"
@@ -858,22 +858,22 @@ func TestMatchIndexFormatsDisplayTimezoneAndOrdersDesc(t *testing.T) {
 func TestMatchShowPlayerStatsOrderingEdgeCasesAndZeroGoals(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	alpha := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	alpha := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Alpha"
 		p.JerseyNumber = 7
 		p.Level = numeric.MustParse("3.0")
 	})
-	bravo := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	bravo := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bravo"
 		p.JerseyNumber = 11
 		p.Level = numeric.MustParse("3.0")
 	})
-	charlie := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	charlie := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Charlie"
 		p.JerseyNumber = 23
 		p.Level = numeric.MustParse("3.0")
 	})
-	awayScorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	awayScorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Visitante Artilheiro"
 		p.JerseyNumber = 99
 		p.Level = numeric.MustParse("2.0")
@@ -1021,11 +1021,11 @@ func TestMatchShowPlayerStatsOrderingEdgeCasesAndZeroGoals(t *testing.T) {
 func TestMatchStoreAcceptsOwnArchivedPlayerPreservingLinkAndStats(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	archivedScorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archivedScorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro Arquivado"
 		p.JerseyNumber = 77
 	})
-	archivedAssist := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archivedAssist := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Assistente Arquivado"
 		p.JerseyNumber = 88
 		p.Level = numeric.MustParse("3.0")
@@ -1074,7 +1074,7 @@ func TestMatchStoreAcceptsOwnArchivedPlayerPreservingLinkAndStats(t *testing.T) 
 func TestMatchStoreAcceptsNonexistentPlayerIDWithNullIDAndRosterName(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	activePlayer := client.Create(factories.Player.For("user", team))
+	activePlayer := client.Create(factories.Player.For(team, "user"))
 	payload := makeMatchPayload(t, client, team, activePlayer, nil)
 
 	const removedScorerID = int64(999991)
@@ -1129,25 +1129,25 @@ func TestMatchStoreAcceptsNonexistentPlayerIDWithNullIDAndRosterName(t *testing.
 func TestMatchStoreRelinksByUniqueNormalizedNameAndLeavesAmbiguousNull(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	recreatedAndre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	recreatedAndre := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
 	})
 	archivedNow := time.Now().UTC()
-	archivedUnique := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archivedUnique := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Garçom Veterano"
 		p.JerseyNumber = 8
 		p.Level = numeric.MustParse("4.0")
 		p.ArchivedAt = &archivedNow
 		p.Present = false
 	})
-	_ = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Pedro"
 		p.JerseyNumber = 20
 		p.Level = numeric.MustParse("3.0")
 	})
-	_ = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "PEDRO"
 		p.JerseyNumber = 21
 		p.Level = numeric.MustParse("3.0")
@@ -1236,9 +1236,9 @@ func TestMatchStoreRelinksByUniqueNormalizedNameAndLeavesAmbiguousNull(t *testin
 func TestMatchStoreRejectsForeignPlayerIDActiveOrArchivedWith422Roster(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	mine := client.Create(factories.Player.For("user", team))
+	mine := client.Create(factories.Player.For(team, "user"))
 	otherTeam := client.Create(factories.User)
-	foreignPlayer := client.Create(factories.Player.For("user", otherTeam))
+	foreignPlayer := client.Create(factories.Player.For(otherTeam, "user"))
 
 	// Foreign active player rejected.
 	payload := makeMatchPayload(t, client, team, mine, nil)
@@ -1283,7 +1283,7 @@ func TestMatchPendingScreenRendersAuthenticated(t *testing.T) {
 func TestMatchStoreTimelineLimitAndFieldsLimit(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team))
+	scorer := client.Create(factories.Player.For(team, "user"))
 
 	buildTimeline := func(n int, withDetails bool) []any {
 		evTime := time.Date(2026, 5, 10, 20, 0, 0, 0, time.UTC).Format(time.RFC3339)

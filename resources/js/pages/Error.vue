@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isCsrfTokenMismatch } from '@/lib/matchQueue';
 import { Head, Link } from '@inertiajs/vue3';
 import { ArrowLeft } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -20,23 +21,32 @@ defineOptions({
 const copy = computed(() => {
     switch (props.error.status) {
         case 403:
+            if (
+                isCsrfTokenMismatch(
+                    props.error.status,
+                    undefined,
+                    props.error.message,
+                )
+            ) {
+                return {
+                    title: 'Sessão expirada',
+                    description:
+                        'Sua sessão expirou. Recarregue a página e tente novamente.',
+                };
+            }
             return {
                 title: 'Acesso negado',
                 description:
-                    props.error.message ||
-                    'Você não tem permissão para acessar este recurso.',
+                    props.error.message &&
+                    props.error.message.trim().toLowerCase() !== 'forbidden'
+                        ? props.error.message
+                        : 'Você não tem permissão para acessar este recurso.',
             };
         case 404:
             return {
                 title: 'Página não encontrada',
                 description:
                     'O endereço que você tentou acessar não existe ou foi movido.',
-            };
-        case 419:
-            return {
-                title: 'Sessão expirada',
-                description:
-                    'Sua sessão expirou. Recarregue a página e tente novamente.',
             };
         case 429:
             return {

@@ -1,9 +1,13 @@
 package feature_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,11 +28,22 @@ import (
 )
 
 func testPNGBytes() []byte {
-	return []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R'}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, color.RGBA{R: 0x16, G: 0x65, B: 0x34, A: 0xff})
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
 }
 
 func testWEBPBytes() []byte {
-	return []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '}
+	// Minimal valid 1x1 lossless VP8L WEBP image.
+	return []byte{
+		'R', 'I', 'F', 'F', 0x1a, 0x00, 0x00, 0x00,
+		'W', 'E', 'B', 'P',
+		'V', 'P', '8', 'L', 0x0d, 0x00, 0x00, 0x00,
+		0x2f, 0x00, 0x00, 0x00, 0x10, 0x07, 0x10, 0x11,
+		0x11, 0x88, 0x88, 0xfe, 0x07, 0x00,
+	}
 }
 
 func assertDomainErrorKind(t *testing.T, err error, sentinel error, contains string) {
@@ -1111,7 +1126,7 @@ func TestChampionshipDoesNotMixWithCasualMatchesOrStatistics(t *testing.T) {
 	ctx := client.ActingAs(&owner).Context()
 	engine := svc.New()
 
-	casualScorer := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	casualScorer := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Atleta Pelada"
 		p.JerseyNumber = 11
 	})

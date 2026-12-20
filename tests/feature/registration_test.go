@@ -135,7 +135,7 @@ func TestRegistrationRoutesReturn404AndLoginHidesRegisterLinkWhenDisabled(t *tes
 		"email":                 {"bloqueado@example.com"},
 		"password":              {"password"},
 		"password_confirmation": {"password"},
-	}).AssertNotFound().AssertGuest()
+	}).AssertNotFound()
 
 	client.AssertDatabaseMissing("users", db.Values{
 		"email": "bloqueado@example.com",
@@ -143,6 +143,7 @@ func TestRegistrationRoutesReturn404AndLoginHidesRegisterLinkWhenDisabled(t *tes
 
 	client.Get("/login").
 		AssertOK().
+		AssertGuest().
 		AssertInertia("auth/Login").
 		AssertProp("canRegister", false).
 		AssertProp("canResetPassword", false)

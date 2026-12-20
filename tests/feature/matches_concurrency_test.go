@@ -101,11 +101,11 @@ func newConcurrentTestClient(t *testing.T) *laraveltest.Client {
 func TestMatchStoreConcurrentClientUUIDRace(t *testing.T) {
 	client := newConcurrentTestClient(t)
 	team := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Corredor"
 		p.JerseyNumber = 10
 	})
-	assist := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Assistente"
 		p.JerseyNumber = 11
 	})
@@ -223,9 +223,9 @@ func TestMatchStoreConcurrentClientUUIDRace(t *testing.T) {
 func TestMatchStoreSameClientUUIDAcrossDifferentTenants(t *testing.T) {
 	client := newConcurrentTestClient(t)
 	teamA := client.Create(factories.User)
-	scorerA := client.Create(factories.Player.For("user", teamA))
+	scorerA := client.Create(factories.Player.For(teamA, "user"))
 	teamB := client.Create(factories.User)
-	scorerB := client.Create(factories.Player.For("user", teamB))
+	scorerB := client.Create(factories.Player.For(teamB, "user"))
 
 	sharedUUID := uuid.New().String()
 	payloadA := makeMatchPayload(t, client, teamA, scorerA, nil)

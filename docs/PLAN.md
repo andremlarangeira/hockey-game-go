@@ -1,7 +1,7 @@
 # Plano de Migração — Hockey Game (Laravel PHP → Laravel Go)
 
 Referência principal: `/home/andre/Documents/laravel/hockey-times-go-notes/arquitetura-go.md` (base `origin/main` `31ae9f0`).
-Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0/docs` (especialmente `~/go/pkg/mod/go.laravel.com@v0.2.0/docs/upgrade.md`).
+Docs do framework (`go.laravel.com v0.4.0`): `~/go/pkg/mod/go.laravel.com@v0.4.0/docs` (especialmente `~/go/pkg/mod/go.laravel.com@v0.4.0/docs/upgrade.md`).
 
 ## Fases (§9 da arquitetura)
 
@@ -18,7 +18,7 @@ Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0
 | [x] | 8 | Imagens OG/cartão | `app/shareimage` (`Renderer` com semáforo `max(2, GOMAXPROCS/4)`, ETag do DTO + `304` + LRU `6 MiB`/`128` entradas, `png.BestSpeed`, `Warmup`, `Licenses`), `golang.org/x/image v0.48.0`, fontes TTF OFL estáticas + textos OFL embutidos (`shareimage/fonts/`), `support.AppRouteURL` fail-closed + `productionAppURLGuard`, `publicmatches.Image`/`publicplayers.Image` em `Bare` (`routes.PublicImages` sob `throttlePublicByIP`), `ExtractUniqueScorersFromGoals`, `serverHead: true` + `title:` sem sufixo duplicado | `shareimage` unit/pixel/layout/race/AST + 5 mutantes de layout + 1M combinantes + OFL; `support/appurl_test.go` + `TestProductionAppURLGuard*` + `TestAppRouteURLFailClosed*`; `TestPublicShareImagesBareNoCookiesAndNoSessionRows` + `TestPublicShareImagesETag304RevocationAndLRUHit` + `TestPublicShareImagesSemaphoreReturns503WhenSaturatedAndRecovers`; `TestUpdatePublicLinkColumnsCrossTenantBlocked`; `gofmt`/`go build`/`go vet`/`go mod tidy -diff` ok; `go test -race -count=1 ./...` verde em SQLite `:memory:` e Postgres descartável; `npm run build` + `types:check` + 9/9 Node; `scripts/e2e.sh` 4/4 (`docs/FASE8_TESTES.md`) |
 | [x] | 9 | Campeonato — motor puro | Pacote puro `app/championships` (stdlib apenas: enums, `*Error` tipado com sentinelas, `Rules` JSON/coerções estritas/tetos/`ValidateScoring`, `StandingsCalculator`, `BracketPlanner` + `validateStandingsIdentity` + `assembleBracket` + `ValidateKnockoutSlots`, `GroupDrawPlanner` com `rnd` injetável, `ValidateGames`, `PodiumResolver`, `ComputeGameScores`, `DecideWinner`, `AdvanceKnockout`, `IsChampionshipComplete` com erro, `PlanReopenGame`, `BuildSummary`); `models/championship_enums_parity_test.go` | `TestChampionshipsPackageOnlyImportsStdlib` + `TestChampionshipEnumsParity` + `TestChampionshipRulesJSONAndDefaultsParity`; 10/10 testes unitários PHP portados + casos puros lifecycle/HTTP + guardas (`validateStandingsIdentity`/`assembleBracket`/`ValidateGames`/tetos/bool estrito/fronteiras); goldens PHP `332/332` (`tests/testdata/championships_golden.json`, `1.8 MB`) e `5400/5400` (`/tmp/hg9-golden-big.json`) 100%; 6 fuzzers × 20s (`6.98M` execs, 0 falhas); `go test -race -count=1 ./...` verde (`docs/FASE9_TESTES.md`) |
 | [x] | 10 | Campeonato — persistência + CRUD + UI de gestão | Rodada A: `services/championships` (`Engine` com `db.Transaction` + 7 locks `LockForUpdate` em `tenancy/championships.go`), aliases `models`→`championships`, `Parse*` estritos, `ChampionshipAuditLog` insert-only (`ErrImmutableModel`), limites de repositório. Rodada B: handlers `handlers/championship{s,teams,players,stages,games}`, `rules` pt-BR (`StrictBoolean`, `ValidRasterImage`, `Distinct`, `AfterOrEqual`, `DateTimeLike`), erro `*championships.Error` + `413` mapeados em `bootstrap/app.go`, presenter Inertia/JSON, rotas canônicas + aliases em `routes/web.go`, auditoria das páginas Vue (`championships/Index\|Show\|Summary` + abas) e E2E `tests/Browser/championships.mjs` | `TournamentEngineLifecycleTest` (8/8), `ChampionshipSchemaAndTenancyTest` (7/7 + `client_uuid`/aliases), `ChampionshipHttpTest` (9/9 + 12 testes de endurecimento/escopo/anti-mutante = 21/21 `TestChampionshipHttp*`), concorrência 5×12 goroutines, golden lifecycle PHP→Go (`30/30` commitado + `320/320` grande), `scripts/e2e.sh` 5/5 headless, mutações Rodadas A (`21/22`, `A07` equiv.) e B/E (`B01`–`B12`, `E01`–`E03`), `go test -race` SQLite/Postgres (`docs/FASE10_TESTES.md`) |
-| [ ] | 11 | Jogo ao vivo + campeonato público | `showLive`, start/gol/pênaltis/remove event/finish/reopen/schedule com `client_uuid`, `championships/GameLive`, `PublicChampionship*` (resolver, presenter, 2 páginas, polling `only`) | Portar `PublicChampionshipTest` + casos de idempotência/concorrência; curl JSON `gols` duplicado → 1 evento; curl `/p/campeonatos/{token}` |
+| [x] | 11 | Jogo ao vivo + campeonato público | `showLive` (`championships/GameLive`), start/gol/pênaltis/remove event/finish/reopen/schedule com `client_uuid`, `ChampionshipPublicLink` (token 40 chars cifrado + hash SHA-256 + auditoria), `PublicChampionship*` (resolver em `tenancy/public_links.go`, presenter, 2 páginas com polling `only` e OG fail-closed), imagens OG `/p/campeonatos/{token}{,/jogos/{game}}/imagem.png` em `Bare` (`shareimage.Renderer`, ETag/304/LRU/503), ajustes revisão Fase 10 (`FASE10_TESTES.md` relativo, `SummaryFromLoaded`, limite `4096×4096` no escudo) | `PublicChampionshipTest` (3/3 portados) + `TestPublicChampionshipShareImagesBareETag304LRURevocationAnd503`, `TestPublicChampionshipRateLimited120PerMinutePerIP`, `TestChampionshipLiveGamePageAndActions`, `TestChampionshipTeamLogoRejectsDimensionsAbove4096`, `TestCrossTenantAggregate_PublicLinks` + `shareimage` unit/ETag/LRU; `gofmt`/`go vet`/`go build`/`go mod tidy -diff` (`v0.2.0`); `go test -race -count=1 ./...`; `npm run build` + `types:check`; `scripts/e2e.sh` 5/5 com `GameLive` + páginas/imagens públicas (`docs/FASE11_TESTES.md`) |
 | [ ] | 12 | PWA e paridade offline | Ajustar `sw.js` (`VERSION`, URLs), servir manifest/offline/ícones/sons com MIME types corretos, `Cache-Control`, `public/build` | Node: `test:offline`, `test:match-queue`, `test:public-refresh`, `test:inertia-page`; Playwright `tests/Browser/offline.mjs` e `smoke.mjs` contra o app Go; checklist instalável |
 | [ ] | 13 | Paridade, importador e endurecimento | Diff de rotas (`route:list` Go vs rotas PHP usadas pelo front), checklist dos ~127 testes PHP; comando `import:php` (SQLite/dump PHP + fotos + backfill/relink); limites de corpo, headers de segurança, `APP_URL`; doc de deploy | Contagens importado == origem; todos os testes do Anexo C equivalentes verdes; `go test -race ./...`; `route:list` sem rotas extras |
 
@@ -26,10 +26,13 @@ Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0
 
 ## Notas Técnicas para Fases Futuras
 
-- **Framework `go.laravel.com v0.2.0` (`~/go/pkg/mod/go.laravel.com@v0.2.0/docs` e `upgrade.md`):**
+- **Framework `go.laravel.com v0.4.0` (`~/go/pkg/mod/go.laravel.com@v0.4.0/docs` e `upgrade.md`):**
   - Policies (`auth.Ability` / `auth.GuestAbility`) recebem `context.Context` como 1º parâmetro.
   - Channels (`channel.Private` / `channel.Presence`) são tipados com o usuário autenticado (`*models.User`).
-- **Proxies confiáveis:** NÃO configurar `m.Proxies` (Cloud já confia nos proxies; `TRUSTED_PROXIES="*"` no `v0.2.0` só confia no peer imediato).
+  - `models.User` implementa `auth.Authenticatable` com value receivers (`AuthIdentifier`, `AuthPassword`, `AuthRememberToken`).
+  - CSRF retorna `403 Forbidden` + `middleware.ErrCSRFTokenMismatch` + header `X-CSRF-Error: token-mismatch` (em vez de `419`).
+  - Métodos de fábrica/relacionamento recebem o nome da relação por último (ex.: `.For(target, "user")`).
+- **Proxies confiáveis:** NÃO configurar `m.Proxies` (Cloud já confia nos proxies; `TRUSTED_PROXIES="*"` só confia no peer imediato).
 - **D8 (concluída na Fase 7) e D9 (Playwright):**
   - **D8:** `resources/js/components/championships/TeamsAndRostersTab.vue` migrado para `form.patch(..., { forceFormData: true })` real sem `_method: 'patch'` (`rg _method resources` vazio).
   - **D9 (Playwright E2E — entregue em R2 na Fase 5):** A suíte Playwright (`tests/Browser/{smoke,recursos,offline}.mjs`, via `scripts/e2e.sh` e `npm run test:e2e:all`, com `chromePath.mjs` lendo `CHROME_PATH` e fallback local + `timeout 240` por script) já executa 3/3 headless contra o binário Go com build de produção (`docs/FASE5_TESTES.md`). Na Fase 12, manter os testes verdes após os ajustes finais de PWA/headers.
@@ -43,7 +46,7 @@ Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0
 - **Construtores obrigatórios (Fases 3+):** usar `models.NewPlayer(...)` e `models.NewMatchPlayer(...)` em handlers, factories e seeders (`Present` omite `db:",default"`, então struct zero grava `present=false`).
 - **Cloud/prod:** configurar `SESSION_SECURE_COOKIE=true`.
 - **REQUISITO das fases 2+:** todo model real ganha o próprio teste de isolamento cross-tenant (read, list, update, delete, `user_id` do input ignorado); senão o Gopher rejeita o commit.
-- **Fase do sorteio (concluída na Fase 4):** `data.message` de `419`/`429` em `draw/Index.vue` mapeado para pt-BR via `extractHttpError` (`resources/js/lib/matchQueue.ts`).
+- **Fase do sorteio (concluída na Fase 4; atualizada para `v0.4.0`):** `data.message` de `403` CSRF (`X-CSRF-Error: token-mismatch`)/`429` em `draw/Index.vue` mapeado para pt-BR via `extractHttpError` e `isCsrfTokenMismatch` (`resources/js/lib/matchQueue.ts`).
 
 ---
 
@@ -51,7 +54,7 @@ Docs do framework (`go.laravel.com v0.2.0`): `~/go/pkg/mod/go.laravel.com@v0.2.0
 
 1. **Pasta/nome:** `hockey-game-go` ok? *(usado na Fase 0 conforme instrução).*
 2. **Banco de produção:** SQLite (1 instância, baixo custo, backup do arquivo) **ou** Postgres/MySQL (Laravel Cloud, escala)? Onde estão os dados reais hoje e deseja **importar**?
-3. **Reset de senha:** descartar ou manter com **Resend + worker de fila** (não há SMTP em `go.laravel.com` `v0.2.0`)? Registro continua via `REGISTRATION_ENABLED` (desligado em produção)?
+3. **Reset de senha:** descartar ou manter com **Resend + worker de fila** (não há SMTP em `go.laravel.com` `v0.4.0`)? Registro continua via `REGISTRATION_ENABLED` (desligado em produção)?
 4. **Links públicos:** token cifrado + hash (recomendado), somente hash (URL só aparece ao criar/regenerar), ou plaintext?
 5. **Fontes das imagens OG (`shareimage`):** Go fonts embutidas (v1) ou baixar TTF Barlow Condensed / Plus Jakarta Sans (OFL)? Incluir foto de jogador nas imagens do servidor?
 6. **Hospedagem:** VPS/container próprio (1 binário) ou Laravel Cloud?

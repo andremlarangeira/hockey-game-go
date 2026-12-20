@@ -22,12 +22,12 @@ func TestHttpTenantIsolationPlayersAndTeam(t *testing.T) {
 	teamA := client.Create(factories.User)
 	teamB := client.Create(factories.User)
 
-	playerA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	playerA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Jogador Um"
 		p.JerseyNumber = 10
 		p.Present = true
 	})
-	playerB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	playerB := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Não posso ver"
 		p.JerseyNumber = 20
 		p.Present = true
@@ -171,11 +171,11 @@ func TestHttpTenantIsolationMatchesAndStats(t *testing.T) {
 	teamA := client.Create(factories.User)
 	teamB := client.Create(factories.User)
 
-	scorerA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	scorerA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Atleta Alfa"
 		p.JerseyNumber = 10
 	})
-	scorerB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	scorerB := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Atleta Beta"
 		p.JerseyNumber = 20
 	})

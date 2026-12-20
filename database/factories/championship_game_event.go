@@ -18,7 +18,7 @@ var ChampionshipGameEvent = factory.New(func(fake *factory.Faker) models.Champio
 		RemainingSeconds: 510,
 		RecordedAt:       fake.Now(),
 	}
-}).For("game", ChampionshipGame).AfterMaking(func(ev *models.ChampionshipGameEvent) {
+}).For(ChampionshipGame, "game").AfterMaking(func(ev *models.ChampionshipGameEvent) {
 	if ev.Game != nil {
 		if ev.ChampionshipID == 0 {
 			ev.ChampionshipID = ev.Game.ChampionshipID

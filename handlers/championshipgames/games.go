@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -343,6 +344,24 @@ func (f *ReopenGameRequest) ResolvedResetBracket() bool {
 		}
 	}
 	return rb1 || rb2
+}
+
+func ShowLive(r *web.Request) *web.Response {
+	champ, err := championships.FindChampionship(r)
+	if err != nil {
+		return championships.FailOrNotFound(err)
+	}
+	game, err := championships.FindGame(r, champ.ID)
+	if err != nil {
+		return championships.FailOrNotFound(err)
+	}
+
+	props, err := championships.LiveGameProps(r, champ, game)
+	if err != nil {
+		return championships.FailOrNotFound(err)
+	}
+
+	return inertia.Render("championships/GameLive", props)
 }
 
 func Schedule(r *web.Request) *web.Response {

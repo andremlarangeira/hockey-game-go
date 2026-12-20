@@ -75,12 +75,39 @@ export function generateClientUuid(): string {
     });
 }
 
-export function isPermanentFailureStatus(status: number): boolean {
+const CSRF_TOKEN_MISMATCH_HEADER_VALUE = 'token-mismatch';
+
+export function isCsrfMismatchMessage(message: unknown): boolean {
+    if (typeof message !== 'string') return false;
+    const lower = message.trim().toLowerCase();
+    return lower === 'csrf token mismatch.' || lower === 'csrf token mismatch';
+}
+
+export function isCsrfTokenMismatch(
+    status: number,
+    csrfErrorHeader?: string | null,
+    message?: unknown,
+): boolean {
+    if (status !== 403) return false;
+    if (
+        typeof csrfErrorHeader === 'string' &&
+        csrfErrorHeader.trim().toLowerCase() ===
+            CSRF_TOKEN_MISMATCH_HEADER_VALUE
+    ) {
+        return true;
+    }
+    return isCsrfMismatchMessage(message);
+}
+
+export function isPermanentFailureStatus(
+    status: number,
+    csrfError = false,
+): boolean {
+    if (status === 403 && csrfError) return false;
     return (
         status >= 400 &&
         status < 500 &&
         status !== 401 &&
-        status !== 419 &&
         status !== 429
     );
 }
@@ -91,9 +118,12 @@ export function isPermanentFailure(
     return item.permanent_failure === true || item.status === 'failed';
 }
 
-export function defaultHttpErrorMessage(status: number): string {
+export function defaultHttpErrorMessage(
+    status: number,
+    csrfError = false,
+): string {
     if (status === 0) return 'Sem conexão para enviar a partida.';
-    if (status === 401 || status === 419)
+    if (status === 401 || (status === 403 && csrfError))
         return 'Sessão expirada. Entre novamente para enviar a partida.';
     if (status === 403)
         return 'Você não tem permissão para salvar esta partida.';
@@ -132,6 +162,8 @@ const GENERIC_ENGLISH_HTTP_MESSAGES = new Set([
     'too many requests',
     'csrf token mismatch.',
     'csrf token mismatch',
+    'forbidden',
+    'forbidden.',
     'page expired',
     'page expired.',
     'unauthenticated.',
@@ -154,8 +186,13 @@ export function extractHttpError(
         | null
         | undefined,
     status: number,
-    fallbackForStatus: (status: number) => string,
+    fallbackForStatus: (status: number, csrfError?: boolean) => string,
+    options?: { csrfError?: boolean },
 ): string {
+    const csrfError =
+        options?.csrfError === true ||
+        isCsrfTokenMismatch(status, undefined, data?.message);
+
     if (data?.errors && typeof data.errors === 'object') {
         const messages: string[] = [];
         for (const value of Object.values(data.errors)) {
@@ -187,7 +224,7 @@ export function extractHttpError(
                 base === '' ||
                 GENERIC_ENGLISH_HTTP_MESSAGES.has(base.toLowerCase())
             ) {
-                return fallbackForStatus(status);
+                return fallbackForStatus(status, csrfError);
             }
             const count = Number.parseInt(suffixMatch[1]!, 10);
             const translatedSuffix =
@@ -199,7 +236,7 @@ export function extractHttpError(
         }
     }
 
-    return fallbackForStatus(status);
+    return fallbackForStatus(status, csrfError);
 }
 
 export function extractMatchError(
@@ -211,8 +248,9 @@ export function extractMatchError(
         | null
         | undefined,
     status: number,
+    options?: { csrfError?: boolean },
 ): string {
-    return extractHttpError(data, status, defaultHttpErrorMessage);
+    return extractHttpError(data, status, defaultHttpErrorMessage, options);
 }
 
 export function loadQueue(
@@ -292,7 +330,13 @@ export async function flushQueue(
     accountId: number | string,
     send: (
         item: QueuedMatch,
-    ) => Promise<{ status: number; ok: boolean; error?: string; url?: string }>,
+    ) => Promise<{
+        status: number;
+        ok: boolean;
+        error?: string;
+        url?: string;
+        csrfError?: boolean;
+    }>,
     options?: { onlyClientUuid?: string },
 ): Promise<{
     remaining: number;
@@ -327,11 +371,13 @@ export async function flushQueue(
             uploaded.push({ client_uuid: item.client_uuid, url: response.url });
             continue;
         }
+        const isCsrfError =
+            response.status === 403 && response.csrfError === true;
         const message =
             response.error && response.error.trim() !== ''
                 ? response.error
-                : defaultHttpErrorMessage(response.status);
-        if (response.status === 401 || response.status === 419) {
+                : defaultHttpErrorMessage(response.status, isCsrfError);
+        if (response.status === 401 || isCsrfError) {
             relogin = true;
             updateQueuedMatch(
                 storage,
@@ -349,7 +395,10 @@ export async function flushQueue(
             );
             break;
         }
-        const permanent = isPermanentFailureStatus(response.status);
+        const permanent = isPermanentFailureStatus(
+            response.status,
+            isCsrfError,
+        );
         error = message ?? error;
         updateQueuedMatch(storage, accountId, item.client_uuid, (current) => ({
             ...current,
@@ -539,6 +588,7 @@ export async function flushChampionshipQueue(
         error?: string;
         event_id?: number;
         duplicate?: boolean;
+        csrfError?: boolean;
     }>,
     options?: { onlyClientUuid?: string; gameId?: number },
 ): Promise<{
@@ -632,12 +682,14 @@ export async function flushChampionshipQueue(
             continue;
         }
 
+        const isCsrfError =
+            response.status === 403 && response.csrfError === true;
         const message =
             response.error && response.error.trim() !== ''
                 ? response.error
-                : defaultHttpErrorMessage(response.status);
+                : defaultHttpErrorMessage(response.status, isCsrfError);
 
-        if (response.status === 401 || response.status === 419) {
+        if (response.status === 401 || isCsrfError) {
             relogin = true;
             updateQueuedChampionshipEvent(
                 storage,
@@ -656,7 +708,10 @@ export async function flushChampionshipQueue(
             break;
         }
 
-        const permanent = isPermanentFailureStatus(response.status);
+        const permanent = isPermanentFailureStatus(
+            response.status,
+            isCsrfError,
+        );
         error = message ?? error;
         blockedGames.add(currentInStorage.game_id);
         updateQueuedChampionshipEvent(

@@ -497,10 +497,42 @@ func (e *Engine) Summary(ctx context.Context, championshipID int64) (domain.Summ
 		return domain.Summary{}, err
 	}
 
+	return e.SummaryFromLoaded(ctx, champ, teams, players, games)
+}
+
+// SummaryFromLoaded computes full standings, podium, totals, and player leaders using
+// already-loaded teams, players, and games, querying only the championship's active events.
+func (e *Engine) SummaryFromLoaded(
+	ctx context.Context,
+	champ models.Championship,
+	teams []models.ChampionshipTeam,
+	players []models.ChampionshipPlayer,
+	games []models.ChampionshipGame,
+) (domain.Summary, error) {
+	if _, err := domain.ParseChampionshipStatus(string(champ.Status)); err != nil {
+		return domain.Summary{}, err
+	}
+
 	events, err := tenancy.Query[models.ChampionshipGameEvent](ctx, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
 		return q.WhereEq("championship_id", champ.ID)
 	}).OrderBy("id").Get(ctx)
 	if err != nil {
+		return domain.Summary{}, err
+	}
+
+	return SummaryFromModels(ctx, champ, teams, players, games, events)
+}
+
+// SummaryFromModels builds a domain.Summary purely from already-loaded models, applying all border enum checks.
+func SummaryFromModels(
+	ctx context.Context,
+	champ models.Championship,
+	teams []models.ChampionshipTeam,
+	players []models.ChampionshipPlayer,
+	games []models.ChampionshipGame,
+	events []models.ChampionshipGameEvent,
+) (domain.Summary, error) {
+	if _, err := domain.ParseChampionshipStatus(string(champ.Status)); err != nil {
 		return domain.Summary{}, err
 	}
 

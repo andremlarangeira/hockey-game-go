@@ -132,7 +132,7 @@ func assertUniformPublicNotFound(t *testing.T, client *laraveltest.Client, baseP
 func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", owner))
+	scorer := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, scorer, nil)).
@@ -242,12 +242,12 @@ func TestMatchPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 func TestPublicMatchPageGuestAccessPrivacyHeadersAndNoPrivateData(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro A"
 		p.JerseyNumber = 9
 		p.Level = numeric.MustParse("4.5")
 	})
-	assist := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Passador"
 		p.JerseyNumber = 18
 		p.Level = numeric.MustParse("3.0")
@@ -255,7 +255,7 @@ func TestPublicMatchPageGuestAccessPrivacyHeadersAndNoPrivateData(t *testing.T) 
 
 	// Foreign tenant with a same-named player and match to verify no cross-tenant bleed.
 	foreignOwner := client.Create(factories.User)
-	foreignPlayer := client.Create(factories.Player.For("user", foreignOwner), func(p *models.Player) {
+	foreignPlayer := client.Create(factories.Player.For(foreignOwner, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro A"
 		p.JerseyNumber = 99
 	})
@@ -339,7 +339,7 @@ func TestPublicMatchPageGuestAccessPrivacyHeadersAndNoPrivateData(t *testing.T) 
 func TestPublicMatchPageOpenGraphEscapedAndRobotsMeta(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", owner))
+	scorer := client.Create(factories.Player.For(owner, "user"))
 
 	payload := makeMatchPayload(t, client, owner, scorer, nil)
 	payload["roster"].(map[string]any)["home"].(map[string]any)["name"] = "Verdes <script>alert(1)</script>"
@@ -407,7 +407,7 @@ func TestPublicMatchPageOpenGraphEscapedAndRobotsMeta(t *testing.T) {
 func TestPublicMatchRouteIsolationUniform404AndReadOnlyMethods(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	scorer := client.Create(factories.Player.For("user", owner))
+	scorer := client.Create(factories.Player.For(owner, "user"))
 	foreign := client.Create(factories.User)
 
 	created := client.ActingAs(&owner).
@@ -484,7 +484,7 @@ func TestPublicMatchRouteIsolationUniform404AndReadOnlyMethods(t *testing.T) {
 func TestPlayerPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	enableJSON := client.ActingAs(&owner).
 		PostJSON("/jogadores/"+itoa64(player.ID)+"/link-publico", nil).
@@ -559,11 +559,11 @@ func TestPlayerPublicLinkLifecycleRedirectAndJSON(t *testing.T) {
 func TestPlayerPublicLinkIsolationAndUniform404(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 	foreign := client.Create(factories.User)
 
 	// Active match token must 404 identically on player public route.
-	match := client.Create(factories.HockeyMatch.For("user", owner))
+	match := client.Create(factories.HockeyMatch.For(owner, "user"))
 	matchEnabled := client.ActingAs(&owner).
 		PostJSON("/partidas/"+itoa64(match.ID)+"/link-publico", nil).
 		AssertOK().
@@ -618,12 +618,12 @@ func TestPublicPlayerCardRendersStatsAndNoPrivateData(t *testing.T) {
 		u.PrimaryColor = "#0f766e"
 		u.SecondaryColor = "#eab308"
 	})
-	scorer := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	scorer := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Craque da Quadra"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
 	})
-	assist := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	assist := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Garçom"
 		p.JerseyNumber = 8
 		p.Level = numeric.MustParse("4.0")
@@ -631,7 +631,7 @@ func TestPublicPlayerCardRendersStatsAndNoPrivateData(t *testing.T) {
 
 	// Foreign tenant with a player of the same name/jersey and 3 goals to verify strict isolation.
 	foreignOwner := client.Create(factories.User)
-	foreignPlayer := client.Create(factories.Player.For("user", foreignOwner), func(p *models.Player) {
+	foreignPlayer := client.Create(factories.Player.For(foreignOwner, "user"), func(p *models.Player) {
 		p.Name = "Craque da Quadra"
 		p.JerseyNumber = 10
 	})
@@ -729,7 +729,7 @@ func TestPublicPlayerPageOpenGraphEscapedAndArchivedBadge(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
 	archivedAt := time.Now().UTC()
-	player := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	player := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Goleador <script>alert(1)</script>"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("5.0")
@@ -815,7 +815,7 @@ func TestPublicPlayerPageOpenGraphEscapedAndArchivedBadge(t *testing.T) {
 func TestPublicLinksRateLimited120PerMinutePerIP(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
@@ -914,15 +914,15 @@ func TestPublicMatchResolverMultipleActiveTokensAcrossTenants(t *testing.T) {
 	tenantA := client.Create(factories.User)
 	tenantB := client.Create(factories.User)
 
-	scorerA1 := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	scorerA1 := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro Falcões"
 		p.JerseyNumber = 11
 	})
-	scorerA2 := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	scorerA2 := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro Lobos"
 		p.JerseyNumber = 22
 	})
-	scorerB := client.Create(factories.Player.For("user", tenantB), func(p *models.Player) {
+	scorerB := client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) {
 		p.Name = "Artilheiro Águias"
 		p.JerseyNumber = 33
 	})
@@ -1030,17 +1030,17 @@ func TestPublicPlayerResolverMultipleActiveTokensWithMisalignedIDs(t *testing.T)
 
 	// Create extra players first so player.ID != user.ID for both tenants.
 	for i := range 3 {
-		client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+		client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 			p.Name = "Extra " + strconv.Itoa(i+1)
 			p.JerseyNumber = 50 + i
 		})
 	}
 
-	playerA := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	playerA := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Jogador Alfa"
 		p.JerseyNumber = 14
 	})
-	playerB := client.Create(factories.Player.For("user", tenantB), func(p *models.Player) {
+	playerB := client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) {
 		p.Name = "Jogador Beta"
 		p.JerseyNumber = 27
 	})
@@ -1106,7 +1106,7 @@ func TestPublicPlayerResolverMultipleActiveTokensWithMisalignedIDs(t *testing.T)
 func TestPublicLinksRevokedWithRealHashReturnUniform404InHTMLAndJSON(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
@@ -1165,7 +1165,7 @@ func TestPublicLinksRevokedWithRealHashReturnUniform404InHTMLAndJSON(t *testing.
 func TestPublicLinkDisableClearsAllColumnsAndReenableRotatesToken(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).

@@ -12,7 +12,7 @@ var Player = factory.New(func(fake *factory.Faker) models.Player {
 
 	player := models.NewPlayer(fake.Name(), fake.Unique().Number(1, 999), numeric.MustParse(level))
 	return player
-}).For("user", User)
+}).For(User, "user")
 
 func ArchivedPlayer(fake *factory.Faker, player *models.Player) {
 	player.ArchivedAt = new(fake.Now())

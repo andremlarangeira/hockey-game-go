@@ -23,17 +23,17 @@ func TestOrphanStatsRelinkerRelinksDeletedAndRecreatedPlayerAcrossAllViews(t *te
 	client := tests.New(t)
 	team := client.Create(factories.User)
 
-	oldAndre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	oldAndre := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
 	})
-	bia := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	bia := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Bia"
 		p.JerseyNumber = 11
 		p.Level = numeric.MustParse("4.0")
 	})
-	caio := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	caio := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Caio"
 		p.JerseyNumber = 12
 		p.Level = numeric.MustParse("3.5")
@@ -178,7 +178,7 @@ func TestOrphanStatsRelinkerRelinksDeletedAndRecreatedPlayerAcrossAllViews(t *te
 	}
 
 	// Recreate player with same normalized name and play 6th match (1 goal + 1 assist).
-	newAndre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	newAndre := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 10
 		p.Level = numeric.MustParse("4.5")
@@ -333,22 +333,22 @@ func TestOrphanStatsRelinkerRelinksDeletedAndRecreatedPlayerAcrossAllViews(t *te
 func TestOrphanStatsRelinkerSkipsAmbiguousRespectsUniqueIsolatesTenantsAndRollsBackOnlyRelinked(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	andre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	andre := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "  André  "
 		p.JerseyNumber = 10
 	})
-	joao1 := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	joao1 := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "João Pedro"
 		p.JerseyNumber = 21
 	})
 	archivedAt := time.Now().UTC()
-	_ = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "JOAO   PEDRO"
 		p.JerseyNumber = 22
 		p.ArchivedAt = &archivedAt
 		p.Present = false
 	})
-	archivedUnique := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archivedUnique := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Léo Arquivado"
 		p.JerseyNumber = 33
 		p.ArchivedAt = &archivedAt
@@ -356,12 +356,12 @@ func TestOrphanStatsRelinkerSkipsAmbiguousRespectsUniqueIsolatesTenantsAndRollsB
 	})
 
 	otherTeam := client.Create(factories.User)
-	_ = client.Create(factories.Player.For("user", otherTeam), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(otherTeam, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 99
 	})
 	thirdTeam := client.Create(factories.User)
-	thirdOther := client.Create(factories.Player.For("user", thirdTeam), func(p *models.Player) {
+	thirdOther := client.Create(factories.Player.For(thirdTeam, "user"), func(p *models.Player) {
 		p.Name = "Outro Nome"
 		p.JerseyNumber = 55
 	})
@@ -583,12 +583,12 @@ func TestOrphanStatsRelinkerSkipsAmbiguousRespectsUniqueIsolatesTenantsAndRollsB
 func TestMatchPlayersBackfillPopulatesLegacyMatchesAndIsIdempotent(t *testing.T) {
 	client := tests.New(t)
 	team := client.Create(factories.User)
-	active := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	active := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Ativo"
 		p.JerseyNumber = 10
 	})
 	archivedAt := time.Now().UTC()
-	archived := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	archived := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Arquivado"
 		p.JerseyNumber = 25
 		p.ArchivedAt = &archivedAt
@@ -697,34 +697,34 @@ func TestCrossTenantAggregate_RelinkerAndBackfill(t *testing.T) {
 	ctxA := client.ActingAs(&teamA).Context()
 	ctxB := client.ActingAs(&teamB).Context()
 
-	pA := client.Create(factories.Player.For("user", teamA), func(p *models.Player) {
+	pA := client.Create(factories.Player.For(teamA, "user"), func(p *models.Player) {
 		p.Name = "Rafael"
 		p.JerseyNumber = 10
 	})
-	pB := client.Create(factories.Player.For("user", teamB), func(p *models.Player) {
+	pB := client.Create(factories.Player.For(teamB, "user"), func(p *models.Player) {
 		p.Name = "Rafael"
 		p.JerseyNumber = 10
 	})
 
-	matchA := client.Create(factories.HockeyMatch.For("user", teamA), func(m *models.HockeyMatch) {
+	matchA := client.Create(factories.HockeyMatch.For(teamA, "user"), func(m *models.HockeyMatch) {
 		m.Roster = db.NewJSON(models.MatchRoster{
 			Home: models.RosterTeam{Name: "A", Color: "#166534", Players: []models.RosterPlayer{{ID: pA.ID, Name: pA.Name, JerseyNumber: 10, Level: 3.0}}},
 			Away: models.RosterTeam{Name: "B", Color: "#2563eb", Players: []models.RosterPlayer{{ID: 999001, Name: "Visitante A", JerseyNumber: 20, Level: 3.0}}},
 		})
 	})
-	matchB := client.Create(factories.HockeyMatch.For("user", teamB), func(m *models.HockeyMatch) {
+	matchB := client.Create(factories.HockeyMatch.For(teamB, "user"), func(m *models.HockeyMatch) {
 		m.Roster = db.NewJSON(models.MatchRoster{
 			Home: models.RosterTeam{Name: "C", Color: "#166534", Players: []models.RosterPlayer{{ID: pB.ID, Name: pB.Name, JerseyNumber: 10, Level: 3.0}}},
 			Away: models.RosterTeam{Name: "D", Color: "#2563eb", Players: []models.RosterPlayer{{ID: 999002, Name: "Visitante B", JerseyNumber: 20, Level: 3.0}}},
 		})
 	})
 
-	goalA := client.Create(factories.Goal.For("hockey_match", matchA), func(g *models.Goal) {
+	goalA := client.Create(factories.Goal.For(matchA, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamA.ID
 		g.ScorerID = nil
 		g.ScorerName = "  RAFAEL  "
 	})
-	goalB := client.Create(factories.Goal.For("hockey_match", matchB), func(g *models.Goal) {
+	goalB := client.Create(factories.Goal.For(matchB, "hockey_match"), func(g *models.Goal) {
 		g.UserID = teamB.ID
 		g.ScorerID = nil
 		g.ScorerName = "  rafael "
@@ -830,17 +830,17 @@ func TestOrphanStatsRelinkerRollbackPreservesManualReassignment(t *testing.T) {
 	team := client.Create(factories.User)
 	ctx := client.ActingAs(&team).Context()
 
-	playerA := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	playerA := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Jogador Alfa"
 		p.JerseyNumber = 10
 	})
-	playerB := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	playerB := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Jogador Beta"
 		p.JerseyNumber = 11
 	})
-	match := client.Create(factories.HockeyMatch.For("user", team))
+	match := client.Create(factories.HockeyMatch.For(team, "user"))
 
-	orphanGoal := client.Create(factories.Goal.For("hockey_match", match), func(g *models.Goal) {
+	orphanGoal := client.Create(factories.Goal.For(match, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil
@@ -848,7 +848,7 @@ func TestOrphanStatsRelinkerRollbackPreservesManualReassignment(t *testing.T) {
 		g.AssistID = nil
 		g.AssistName = new("JOGADOR ALFA")
 	})
-	orphanMP := client.Create(factories.MatchPlayer.For("hockey_match", match), func(mp *models.MatchPlayer) {
+	orphanMP := client.Create(factories.MatchPlayer.For(match, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = team.ID
 		mp.PlayerID = nil
 		mp.PlayerName = "jogador alfa"
@@ -928,13 +928,13 @@ func TestOrphanStatsRelinkerNeverRelinksRemovedPlayerSentinel(t *testing.T) {
 
 	// Even if a player is literally named "Jogador removido" (or variants in case/spacing),
 	// UniquePlayerMap must omit it and orphan stats with that name must never relink.
-	_ = client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	_ = client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Jogador removido"
 		p.JerseyNumber = 99
 	})
-	match := client.Create(factories.HockeyMatch.For("user", team))
+	match := client.Create(factories.HockeyMatch.For(team, "user"))
 
-	goal := client.Create(factories.Goal.For("hockey_match", match), func(g *models.Goal) {
+	goal := client.Create(factories.Goal.For(match, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil
@@ -942,7 +942,7 @@ func TestOrphanStatsRelinkerNeverRelinksRemovedPlayerSentinel(t *testing.T) {
 		g.AssistID = nil
 		g.AssistName = new("jogador removido")
 	})
-	mp := client.Create(factories.MatchPlayer.For("hockey_match", match), func(mp *models.MatchPlayer) {
+	mp := client.Create(factories.MatchPlayer.For(match, "hockey_match"), func(mp *models.MatchPlayer) {
 		mp.UserID = team.ID
 		mp.PlayerID = nil
 		mp.PlayerName = "Jogador Removido"
@@ -986,11 +986,11 @@ func TestMaintenanceCommandsBackfillAndRelinkOrphans(t *testing.T) {
 	team := client.Create(factories.User)
 	ctx := client.ActingAs(&team).Context()
 
-	andre := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	andre := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "André"
 		p.JerseyNumber = 10
 	})
-	preLinked := client.Create(factories.Player.For("user", team), func(p *models.Player) {
+	preLinked := client.Create(factories.Player.For(team, "user"), func(p *models.Player) {
 		p.Name = "Fixo"
 		p.JerseyNumber = 11
 	})
@@ -1013,19 +1013,19 @@ func TestMaintenanceCommandsBackfillAndRelinkOrphans(t *testing.T) {
 		},
 	}
 
-	legacyMatch := client.Create(factories.HockeyMatch.For("user", team), func(m *models.HockeyMatch) {
+	legacyMatch := client.Create(factories.HockeyMatch.For(team, "user"), func(m *models.HockeyMatch) {
 		m.Roster = db.JSON[models.MatchRoster]{V: legacyRoster}
 		m.HomeScore = 2
 		m.AwayScore = 0
 	})
 	// Force empty match_players to simulate legacy match before backfill; insert 1 pre-linked and 1 orphan goal.
-	preLinkedGoal := client.Create(factories.Goal.For("hockey_match", legacyMatch), func(g *models.Goal) {
+	preLinkedGoal := client.Create(factories.Goal.For(legacyMatch, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideAway)
 		g.ScorerID = &preLinked.ID
 		g.ScorerName = preLinked.Name
 	})
-	orphanGoal := client.Create(factories.Goal.For("hockey_match", legacyMatch), func(g *models.Goal) {
+	orphanGoal := client.Create(factories.Goal.For(legacyMatch, "hockey_match"), func(g *models.Goal) {
 		g.UserID = team.ID
 		g.Team = string(models.TeamSideHome)
 		g.ScorerID = nil

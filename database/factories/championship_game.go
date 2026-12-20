@@ -23,7 +23,7 @@ var ChampionshipGame = factory.New(func(fake *factory.Faker) models.Championship
 		Venue:       &venue,
 		Status:      models.GameStatusScheduled,
 	}
-}).For("championship", Championship).AfterMaking(func(game *models.ChampionshipGame) {
+}).For(Championship, "championship").AfterMaking(func(game *models.ChampionshipGame) {
 	if game.UserID == 0 && game.Championship != nil {
 		game.UserID = game.Championship.UserID
 	}

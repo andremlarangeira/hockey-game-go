@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"testing"
 
+	"go.laravel.com/middleware"
+
 	"app/database/factories"
 	"app/rules"
 	"app/tests"
@@ -24,7 +26,9 @@ func TestCSRFRejectsPOSTWithoutOriginOrToken(t *testing.T) {
 			"email":    {user.Email},
 			"password": {"password"},
 		}).
-		AssertStatus(419).
+		AssertStatus(http.StatusForbidden).
+		AssertHeader("X-CSRF-Error", "token-mismatch").
+		AssertError(middleware.ErrCSRFTokenMismatch).
 		AssertGuest()
 }
 
@@ -38,7 +42,9 @@ func TestCSRFRejectsCrossSitePOSTWithoutToken(t *testing.T) {
 			"email":    {user.Email},
 			"password": {"password"},
 		}).
-		AssertStatus(419).
+		AssertStatus(http.StatusForbidden).
+		AssertHeader("X-CSRF-Error", "token-mismatch").
+		AssertError(middleware.ErrCSRFTokenMismatch).
 		AssertGuest()
 }
 

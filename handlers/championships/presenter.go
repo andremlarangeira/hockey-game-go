@@ -49,8 +49,8 @@ func FormatChampionship(c models.Championship) map[string]any {
 }
 
 // ShowProps builds the exact props expected by championships/Show.vue and ChampionshipHttpTest.
-func ShowProps(ctx context.Context, engine *championshipsvc.Engine, c models.Championship) (inertia.Props, error) {
-	teams, playersByTeam, teamsByID, err := loadTeamsWithPlayers(ctx, c.ID)
+func ShowProps(ctx context.Context, engine *championshipsvc.Engine, c models.Championship, publicLink map[string]any) (inertia.Props, error) {
+	teams, players, playersByTeam, teamsByID, err := loadTeamsWithPlayers(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func ShowProps(ctx context.Context, engine *championshipsvc.Engine, c models.Cha
 		return nil, err
 	}
 
-	engineSummary, err := engine.Summary(ctx, c.ID)
+	engineSummary, err := engine.SummaryFromLoaded(ctx, c, teams, players, allGames)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +98,13 @@ func ShowProps(ctx context.Context, engine *championshipsvc.Engine, c models.Cha
 	champMap["can_draw"] = statusFlags["can_draw"]
 	champMap["can_generate_bracket"] = statusFlags["can_generate_bracket"]
 
+	if publicLink == nil {
+		publicLink = map[string]any{
+			"enabled": false,
+			"url":     nil,
+		}
+	}
+
 	return inertia.Props{
 		"championship":         champMap,
 		"teams":                formattedTeams,
@@ -112,20 +119,16 @@ func ShowProps(ctx context.Context, engine *championshipsvc.Engine, c models.Cha
 		"can_draw":             statusFlags["can_draw"],
 		"can_generate_bracket": statusFlags["can_generate_bracket"],
 		"summary":              summary,
-		"public_link": map[string]any{
-			"enabled": false,
-			"url":     nil,
-		},
+		"public_link":          publicLink,
 	}, nil
 }
 
 // SummaryProps builds the exact props expected by championships/Summary.vue and ChampionshipHttpTest.
 func SummaryProps(ctx context.Context, engine *championshipsvc.Engine, c models.Championship) (inertia.Props, error) {
-	teams, _, teamsByID, err := loadTeamsWithPlayers(ctx, c.ID)
+	teams, players, _, teamsByID, err := loadTeamsWithPlayers(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
-	_ = teams
 
 	allGames, err := loadSortedGames(ctx, c.ID)
 	if err != nil {
@@ -144,7 +147,7 @@ func SummaryProps(ctx context.Context, engine *championshipsvc.Engine, c models.
 		}
 	}
 
-	engineSummary, err := engine.Summary(ctx, c.ID)
+	engineSummary, err := engine.SummaryFromLoaded(ctx, c, teams, players, allGames)
 	if err != nil {
 		return nil, err
 	}
@@ -178,19 +181,210 @@ func SummaryProps(ctx context.Context, engine *championshipsvc.Engine, c models.
 	}, nil
 }
 
-func loadTeamsWithPlayers(ctx context.Context, championshipID int64) ([]models.ChampionshipTeam, map[int64][]models.ChampionshipPlayer, map[int64]models.ChampionshipTeam, error) {
+// LiveGameProps builds the exact props expected by championships/GameLive.vue (parity with ChampionshipPresenter::liveGameProps).
+func LiveGameProps(ctx context.Context, c models.Championship, game models.ChampionshipGame) (inertia.Props, error) {
+	teamIDSet := map[int64]struct{}{}
+	teamIDs := make([]int64, 0, 3)
+	addTeamID := func(id *int64) {
+		if id == nil {
+			return
+		}
+		if _, ok := teamIDSet[*id]; ok {
+			return
+		}
+		teamIDSet[*id] = struct{}{}
+		teamIDs = append(teamIDs, *id)
+	}
+	addTeamID(game.HomeTeamID)
+	addTeamID(game.AwayTeamID)
+	addTeamID(game.WinnerTeamID)
+
+	teamsByID := make(map[int64]models.ChampionshipTeam, len(teamIDs))
+	playersByTeam := make(map[int64][]models.ChampionshipPlayer, len(teamIDs))
+	playersByID := make(map[int64]models.ChampionshipPlayer)
+
+	if len(teamIDs) > 0 {
+		teams, err := tenancy.Query[models.ChampionshipTeam](ctx, func(q *tenancy.Filter[models.ChampionshipTeam]) *tenancy.Filter[models.ChampionshipTeam] {
+			return q.WhereEq("championship_id", c.ID).WhereIn("id", teamIDs)
+		}).OrderBy("id").Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range teams {
+			teamsByID[t.ID] = t
+		}
+
+		teamPlayers, err := tenancy.Query[models.ChampionshipPlayer](ctx, func(q *tenancy.Filter[models.ChampionshipPlayer]) *tenancy.Filter[models.ChampionshipPlayer] {
+			return q.WhereEq("championship_id", c.ID).WhereIn("championship_team_id", teamIDs)
+		}).OrderBy("jersey_number").OrderBy("name").OrderBy("id").Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range teamPlayers {
+			playersByTeam[p.ChampionshipTeamID] = append(playersByTeam[p.ChampionshipTeamID], p)
+			playersByID[p.ID] = p
+		}
+	}
+
+	events, err := tenancy.Query[models.ChampionshipGameEvent](ctx, func(q *tenancy.Filter[models.ChampionshipGameEvent]) *tenancy.Filter[models.ChampionshipGameEvent] {
+		return q.WhereEq("championship_id", c.ID).WhereEq("championship_game_id", game.ID)
+	}).OrderBy("id").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var missingPlayerIDs []int64
+	missingSeen := map[int64]struct{}{}
+	trackMissingPlayer := func(id *int64) {
+		if id == nil {
+			return
+		}
+		if _, ok := playersByID[*id]; ok {
+			return
+		}
+		if _, seen := missingSeen[*id]; seen {
+			return
+		}
+		missingSeen[*id] = struct{}{}
+		missingPlayerIDs = append(missingPlayerIDs, *id)
+	}
+	for _, ev := range events {
+		trackMissingPlayer(ev.PrimaryPlayerID)
+		trackMissingPlayer(ev.FirstAssistPlayerID)
+		trackMissingPlayer(ev.SecondAssistPlayerID)
+	}
+	if len(missingPlayerIDs) > 0 {
+		extraPlayers, err := tenancy.Query[models.ChampionshipPlayer](ctx, func(q *tenancy.Filter[models.ChampionshipPlayer]) *tenancy.Filter[models.ChampionshipPlayer] {
+			return q.WhereEq("championship_id", c.ID).WhereIn("id", missingPlayerIDs)
+		}).Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range extraPlayers {
+			playersByID[p.ID] = p
+		}
+	}
+
+	formattedEvents := make([]map[string]any, len(events))
+	for i, ev := range events {
+		formattedEvents[i] = formatEvent(ev, playersByID)
+	}
+
+	rulesCfg := c.Rules.V
+	clockSettings := map[string]any{
+		"minutes":           rulesCfg.PeriodMinutes,
+		"periods":           rulesCfg.PeriodsCount,
+		"rest_seconds":      rulesCfg.RestSeconds,
+		"countdown_seconds": rulesCfg.CountdownSeconds,
+	}
+
+	var homeTeamData, awayTeamData any
+	homeRoster := make([]map[string]any, 0)
+	awayRoster := make([]map[string]any, 0)
+	if game.HomeTeamID != nil {
+		if t, ok := teamsByID[*game.HomeTeamID]; ok {
+			formatted := formatTeam(ctx, t, playersByTeam[t.ID])
+			homeTeamData = formatted
+			if roster, ok := formatted["players"].([]map[string]any); ok {
+				homeRoster = roster
+			}
+		}
+	}
+	if game.AwayTeamID != nil {
+		if t, ok := teamsByID[*game.AwayTeamID]; ok {
+			formatted := formatTeam(ctx, t, playersByTeam[t.ID])
+			awayTeamData = formatted
+			if roster, ok := formatted["players"].([]map[string]any); ok {
+				awayRoster = roster
+			}
+		}
+	}
+
+	gameData := formatGame(ctx, game, teamsByID)
+	gameData["home_team"] = homeTeamData
+	gameData["away_team"] = awayTeamData
+	gameData["events"] = formattedEvents
+	gameData["clock_settings"] = clockSettings
+	gameData["overtime_minutes"] = rulesCfg.OvertimeMinutes
+	gameData["max_assists"] = rulesCfg.MaxAssistsPerGoal
+	gameData["max_assists_per_goal"] = rulesCfg.MaxAssistsPerGoal
+
+	return inertia.Props{
+		"championship": FormatChampionship(c),
+		"game":         gameData,
+		"teams": map[string]any{
+			"home": homeTeamData,
+			"away": awayTeamData,
+		},
+		"rosters": map[string]any{
+			"home": homeRoster,
+			"away": awayRoster,
+		},
+		"events":           formattedEvents,
+		"clock_settings":   clockSettings,
+		"overtime_minutes": rulesCfg.OvertimeMinutes,
+		"max_assists":      rulesCfg.MaxAssistsPerGoal,
+		"sounds": map[string]any{
+			"start":    map[string]any{"type": "builtin", "file": "/sons/apito-inicio.wav"},
+			"end":      map[string]any{"type": "builtin", "file": "/sons/buzzer-fim.wav"},
+			"rest_end": map[string]any{"type": "builtin", "file": "/sons/bip-fim-descanso.wav"},
+		},
+	}, nil
+}
+
+func formatEvent(ev models.ChampionshipGameEvent, playersByID map[int64]models.ChampionshipPlayer) map[string]any {
+	var sidePtr *string
+	if ev.Side != nil {
+		s := string(*ev.Side)
+		sidePtr = &s
+	}
+	playerName := func(id *int64) *string {
+		if id == nil {
+			return nil
+		}
+		if p, ok := playersByID[*id]; ok {
+			n := p.Name
+			return &n
+		}
+		return nil
+	}
+
+	return map[string]any{
+		"id":                        ev.ID,
+		"championship_game_id":      ev.ChampionshipGameID,
+		"type":                      string(ev.Type),
+		"side":                      sidePtr,
+		"team_id":                   ev.TeamID,
+		"primary_player_id":         ev.PrimaryPlayerID,
+		"primary_player_name":       playerName(ev.PrimaryPlayerID),
+		"first_assist_player_id":    ev.FirstAssistPlayerID,
+		"first_assist_player_name":  playerName(ev.FirstAssistPlayerID),
+		"second_assist_player_id":   ev.SecondAssistPlayerID,
+		"second_assist_player_name": playerName(ev.SecondAssistPlayerID),
+		"period":                    ev.Period,
+		"is_overtime":               ev.IsOvertime,
+		"elapsed_seconds":           ev.ElapsedSeconds,
+		"remaining_seconds":         ev.RemainingSeconds,
+		"shootout_round":            ev.ShootoutRound,
+		"shootout_scored":           ev.ShootoutScored,
+		"period_mark_type":          ev.PeriodMarkType,
+		"recorded_at":               ev.RecordedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func loadTeamsWithPlayers(ctx context.Context, championshipID int64) ([]models.ChampionshipTeam, []models.ChampionshipPlayer, map[int64][]models.ChampionshipPlayer, map[int64]models.ChampionshipTeam, error) {
 	teams, err := tenancy.Query[models.ChampionshipTeam](ctx, func(q *tenancy.Filter[models.ChampionshipTeam]) *tenancy.Filter[models.ChampionshipTeam] {
 		return q.WhereEq("championship_id", championshipID)
 	}).OrderBy("name").OrderBy("id").Get(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	players, err := tenancy.Query[models.ChampionshipPlayer](ctx, func(q *tenancy.Filter[models.ChampionshipPlayer]) *tenancy.Filter[models.ChampionshipPlayer] {
 		return q.WhereEq("championship_id", championshipID)
 	}).OrderBy("jersey_number").OrderBy("name").OrderBy("id").Get(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	teamsByID := make(map[int64]models.ChampionshipTeam, len(teams))
@@ -203,7 +397,7 @@ func loadTeamsWithPlayers(ctx context.Context, championshipID int64) ([]models.C
 		playersByTeam[p.ChampionshipTeamID] = append(playersByTeam[p.ChampionshipTeamID], p)
 	}
 
-	return teams, playersByTeam, teamsByID, nil
+	return teams, players, playersByTeam, teamsByID, nil
 }
 
 func loadSortedGames(ctx context.Context, championshipID int64) ([]models.ChampionshipGame, error) {

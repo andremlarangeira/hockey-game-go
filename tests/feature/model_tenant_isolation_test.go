@@ -654,11 +654,11 @@ func TestTenantIsolation_Player(t *testing.T) {
 		getUserID:   func(m models.Player) int64 { return m.UserID },
 		getCheckVal: func(m models.Player) any { return m.Name },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.Player, models.Player) {
-			a := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+			a := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 				p.Name = "Jogador Alpha"
 				p.JerseyNumber = 10
 			})
-			b := client.Create(factories.Player.For("user", tenantB), func(p *models.Player) {
+			b := client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) {
 				p.Name = "Jogador Beta"
 				p.JerseyNumber = 20
 			})
@@ -683,8 +683,8 @@ func TestTenantIsolation_HockeyMatch(t *testing.T) {
 		getUserID:   func(m models.HockeyMatch) int64 { return m.UserID },
 		getCheckVal: func(m models.HockeyMatch) any { return m.HomeScore },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.HockeyMatch, models.HockeyMatch) {
-			a := client.Create(factories.HockeyMatch.For("user", tenantA), func(m *models.HockeyMatch) { m.HomeScore = 3 })
-			b := client.Create(factories.HockeyMatch.For("user", tenantB), func(m *models.HockeyMatch) { m.HomeScore = 7 })
+			a := client.Create(factories.HockeyMatch.For(tenantA, "user"), func(m *models.HockeyMatch) { m.HomeScore = 3 })
+			b := client.Create(factories.HockeyMatch.For(tenantB, "user"), func(m *models.HockeyMatch) { m.HomeScore = 7 })
 			return a, b
 		},
 		forgedNew: func(_, _ models.User, mine models.HockeyMatch) *models.HockeyMatch {
@@ -714,19 +714,19 @@ func TestTenantIsolation_Goal(t *testing.T) {
 		getUserID:   func(m models.Goal) int64 { return m.UserID },
 		getCheckVal: func(m models.Goal) any { return m.ScorerName },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.Goal, models.Goal) {
-			matchA = client.Create(factories.HockeyMatch.For("user", tenantA))
-			matchA2 = client.Create(factories.HockeyMatch.For("user", tenantA))
-			matchB = client.Create(factories.HockeyMatch.For("user", tenantB))
-			playerA = client.Create(factories.Player.For("user", tenantA), func(p *models.Player) { p.JerseyNumber = 11 })
-			playerA2 = client.Create(factories.Player.For("user", tenantA), func(p *models.Player) { p.JerseyNumber = 12 })
-			playerB = client.Create(factories.Player.For("user", tenantB), func(p *models.Player) { p.JerseyNumber = 22 })
+			matchA = client.Create(factories.HockeyMatch.For(tenantA, "user"))
+			matchA2 = client.Create(factories.HockeyMatch.For(tenantA, "user"))
+			matchB = client.Create(factories.HockeyMatch.For(tenantB, "user"))
+			playerA = client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) { p.JerseyNumber = 11 })
+			playerA2 = client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) { p.JerseyNumber = 12 })
+			playerB = client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) { p.JerseyNumber = 22 })
 			recordedAt = client.Now()
 
-			a := client.Create(factories.Goal.For("hockey_match", matchA), func(g *models.Goal) {
+			a := client.Create(factories.Goal.For(matchA, "hockey_match"), func(g *models.Goal) {
 				g.UserID = tenantA.ID
 				g.ScorerName = "Artilheiro Alpha"
 			})
-			b := client.Create(factories.Goal.For("hockey_match", matchB), func(g *models.Goal) {
+			b := client.Create(factories.Goal.For(matchB, "hockey_match"), func(g *models.Goal) {
 				g.UserID = tenantB.ID
 				g.ScorerName = "Artilheiro Beta"
 			})
@@ -813,18 +813,18 @@ func TestTenantIsolation_MatchPlayer(t *testing.T) {
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.MatchPlayer, models.MatchPlayer) {
 			clientRef = client
 			userA = tenantA
-			matchA = client.Create(factories.HockeyMatch.For("user", tenantA))
-			matchA2 = client.Create(factories.HockeyMatch.For("user", tenantA))
-			matchB = client.Create(factories.HockeyMatch.For("user", tenantB))
-			playerA = client.Create(factories.Player.For("user", tenantA), func(p *models.Player) { p.JerseyNumber = 15 })
-			playerA2 = client.Create(factories.Player.For("user", tenantA), func(p *models.Player) { p.JerseyNumber = 16 })
-			playerB = client.Create(factories.Player.For("user", tenantB), func(p *models.Player) { p.JerseyNumber = 25 })
+			matchA = client.Create(factories.HockeyMatch.For(tenantA, "user"))
+			matchA2 = client.Create(factories.HockeyMatch.For(tenantA, "user"))
+			matchB = client.Create(factories.HockeyMatch.For(tenantB, "user"))
+			playerA = client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) { p.JerseyNumber = 15 })
+			playerA2 = client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) { p.JerseyNumber = 16 })
+			playerB = client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) { p.JerseyNumber = 25 })
 
-			a := client.Create(factories.MatchPlayer.For("hockey_match", matchA), func(mp *models.MatchPlayer) {
+			a := client.Create(factories.MatchPlayer.For(matchA, "hockey_match"), func(mp *models.MatchPlayer) {
 				mp.UserID = tenantA.ID
 				mp.PlayerName = "Atleta Súmula A"
 			})
-			b := client.Create(factories.MatchPlayer.For("hockey_match", matchB), func(mp *models.MatchPlayer) {
+			b := client.Create(factories.MatchPlayer.For(matchB, "hockey_match"), func(mp *models.MatchPlayer) {
 				mp.UserID = tenantB.ID
 				mp.PlayerName = "Atleta Súmula B"
 			})
@@ -838,7 +838,7 @@ func TestTenantIsolation_MatchPlayer(t *testing.T) {
 			seq := 30
 			freshPlayerA := func() int64 {
 				seq++
-				p := clientRef.Create(factories.Player.For("user", userA), func(pl *models.Player) { pl.JerseyNumber = seq })
+				p := clientRef.Create(factories.Player.For(userA, "user"), func(pl *models.Player) { pl.JerseyNumber = seq })
 				return p.ID
 			}
 			return []fkCrossTenantCase[models.MatchPlayer]{
@@ -897,8 +897,8 @@ func TestTenantIsolation_Championship(t *testing.T) {
 		getUserID:   func(m models.Championship) int64 { return m.UserID },
 		getCheckVal: func(m models.Championship) any { return m.Name },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.Championship, models.Championship) {
-			a := client.Create(factories.Championship.For("user", tenantA), func(c *models.Championship) { c.Name = "Copa Alpha" })
-			b := client.Create(factories.Championship.For("user", tenantB), func(c *models.Championship) { c.Name = "Copa Beta" })
+			a := client.Create(factories.Championship.For(tenantA, "user"), func(c *models.Championship) { c.Name = "Copa Alpha" })
+			b := client.Create(factories.Championship.For(tenantB, "user"), func(c *models.Championship) { c.Name = "Copa Beta" })
 			return a, b
 		},
 		forgedNew: func(_, _ models.User, mine models.Championship) *models.Championship {
@@ -927,14 +927,14 @@ func TestTenantIsolation_ChampionshipTeam(t *testing.T) {
 		getUserID:   func(m models.ChampionshipTeam) int64 { return m.UserID },
 		getCheckVal: func(m models.ChampionshipTeam) any { return m.Name },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipTeam, models.ChampionshipTeam) {
-			champA = client.Create(factories.Championship.For("user", tenantA))
-			champA2 = client.Create(factories.Championship.For("user", tenantA))
-			champB = client.Create(factories.Championship.For("user", tenantB))
-			a := client.Create(factories.ChampionshipTeam.For("championship", champA), func(team *models.ChampionshipTeam) {
+			champA = client.Create(factories.Championship.For(tenantA, "user"))
+			champA2 = client.Create(factories.Championship.For(tenantA, "user"))
+			champB = client.Create(factories.Championship.For(tenantB, "user"))
+			a := client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(team *models.ChampionshipTeam) {
 				team.UserID = tenantA.ID
 				team.Name = "Equipe Alpha HC"
 			})
-			b := client.Create(factories.ChampionshipTeam.For("championship", champB), func(team *models.ChampionshipTeam) {
+			b := client.Create(factories.ChampionshipTeam.For(champB, "championship"), func(team *models.ChampionshipTeam) {
 				team.UserID = tenantB.ID
 				team.Name = "Equipe Beta HC"
 			})
@@ -984,19 +984,19 @@ func TestTenantIsolation_ChampionshipPlayer(t *testing.T) {
 		getUserID:   func(m models.ChampionshipPlayer) int64 { return m.UserID },
 		getCheckVal: func(m models.ChampionshipPlayer) any { return m.Name },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipPlayer, models.ChampionshipPlayer) {
-			champA = client.Create(factories.Championship.For("user", tenantA))
-			champA2 = client.Create(factories.Championship.For("user", tenantA))
-			champB = client.Create(factories.Championship.For("user", tenantB))
-			teamA = client.Create(factories.ChampionshipTeam.For("championship", champA), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID })
-			teamA2 = client.Create(factories.ChampionshipTeam.For("championship", champA2), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID })
-			teamB = client.Create(factories.ChampionshipTeam.For("championship", champB), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID })
-			a := client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+			champA = client.Create(factories.Championship.For(tenantA, "user"))
+			champA2 = client.Create(factories.Championship.For(tenantA, "user"))
+			champB = client.Create(factories.Championship.For(tenantB, "user"))
+			teamA = client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID })
+			teamA2 = client.Create(factories.ChampionshipTeam.For(champA2, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID })
+			teamB = client.Create(factories.ChampionshipTeam.For(champB, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID })
+			a := client.Create(factories.ChampionshipPlayer.For(teamA, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantA.ID
 				p.ChampionshipID = champA.ID
 				p.Name = "Inscrito Alpha"
 				p.JerseyNumber = 10
 			})
-			b := client.Create(factories.ChampionshipPlayer.For("team", teamB), func(p *models.ChampionshipPlayer) {
+			b := client.Create(factories.ChampionshipPlayer.For(teamB, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantB.ID
 				p.ChampionshipID = champB.ID
 				p.Name = "Inscrito Beta"
@@ -1065,18 +1065,18 @@ func TestTenantIsolation_ChampionshipGame(t *testing.T) {
 		getUserID:   func(m models.ChampionshipGame) int64 { return m.UserID },
 		getCheckVal: func(m models.ChampionshipGame) any { return m.HomeRegularScore },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipGame, models.ChampionshipGame) {
-			champA = client.Create(factories.Championship.For("user", tenantA))
-			champA2 = client.Create(factories.Championship.For("user", tenantA))
-			champB = client.Create(factories.Championship.For("user", tenantB))
-			teamA1 = client.Create(factories.ChampionshipTeam.For("championship", champA), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Game Team A1" })
-			teamA2 = client.Create(factories.ChampionshipTeam.For("championship", champA), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Game Team A2" })
-			teamB1 = client.Create(factories.ChampionshipTeam.For("championship", champB), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID; team.Name = "Game Team B1" })
+			champA = client.Create(factories.Championship.For(tenantA, "user"))
+			champA2 = client.Create(factories.Championship.For(tenantA, "user"))
+			champB = client.Create(factories.Championship.For(tenantB, "user"))
+			teamA1 = client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Game Team A1" })
+			teamA2 = client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Game Team A2" })
+			teamB1 = client.Create(factories.ChampionshipTeam.For(champB, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID; team.Name = "Game Team B1" })
 
-			a := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) {
+			a := client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) {
 				g.UserID = tenantA.ID
 				g.SlotKey = "G-A-L1-ALPHA"
 			})
-			b := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) {
+			b := client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) {
 				g.UserID = tenantB.ID
 				g.SlotKey = "G-A-L1-BETA"
 			})
@@ -1171,43 +1171,43 @@ func TestTenantIsolation_ChampionshipGameEvent(t *testing.T) {
 		getUserID:   func(m models.ChampionshipGameEvent) int64 { return m.UserID },
 		getCheckVal: func(m models.ChampionshipGameEvent) any { return m.ElapsedSeconds },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipGameEvent, models.ChampionshipGameEvent) {
-			champA = client.Create(factories.Championship.For("user", tenantA))
-			champA2 = client.Create(factories.Championship.For("user", tenantA))
-			champB = client.Create(factories.Championship.For("user", tenantB))
-			teamA = client.Create(factories.ChampionshipTeam.For("championship", champA), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Evt Team A" })
-			teamA2 = client.Create(factories.ChampionshipTeam.For("championship", champA2), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Evt Team A2" })
-			teamB = client.Create(factories.ChampionshipTeam.For("championship", champB), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID; team.Name = "Evt Team B" })
-			cpA1 = client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+			champA = client.Create(factories.Championship.For(tenantA, "user"))
+			champA2 = client.Create(factories.Championship.For(tenantA, "user"))
+			champB = client.Create(factories.Championship.For(tenantB, "user"))
+			teamA = client.Create(factories.ChampionshipTeam.For(champA, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Evt Team A" })
+			teamA2 = client.Create(factories.ChampionshipTeam.For(champA2, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantA.ID; team.Name = "Evt Team A2" })
+			teamB = client.Create(factories.ChampionshipTeam.For(champB, "championship"), func(team *models.ChampionshipTeam) { team.UserID = tenantB.ID; team.Name = "Evt Team B" })
+			cpA1 = client.Create(factories.ChampionshipPlayer.For(teamA, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantA.ID
 				p.ChampionshipID = champA.ID
 				p.JerseyNumber = 1
 			})
-			cpA2 = client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+			cpA2 = client.Create(factories.ChampionshipPlayer.For(teamA, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantA.ID
 				p.ChampionshipID = champA.ID
 				p.JerseyNumber = 2
 			})
-			cpA3 = client.Create(factories.ChampionshipPlayer.For("team", teamA), func(p *models.ChampionshipPlayer) {
+			cpA3 = client.Create(factories.ChampionshipPlayer.For(teamA, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantA.ID
 				p.ChampionshipID = champA.ID
 				p.JerseyNumber = 3
 			})
-			cpB1 = client.Create(factories.ChampionshipPlayer.For("team", teamB), func(p *models.ChampionshipPlayer) {
+			cpB1 = client.Create(factories.ChampionshipPlayer.For(teamB, "team"), func(p *models.ChampionshipPlayer) {
 				p.UserID = tenantB.ID
 				p.ChampionshipID = champB.ID
 				p.JerseyNumber = 9
 			})
-			gameA = client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
-			gameA2 = client.Create(factories.ChampionshipGame.For("championship", champA2), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
-			gameB = client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
+			gameA = client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
+			gameA2 = client.Create(factories.ChampionshipGame.For(champA2, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
+			gameB = client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
 			recordedAt = client.Now()
 
-			a := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+			a := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 				e.UserID = tenantA.ID
 				e.ChampionshipID = champA.ID
 				e.ElapsedSeconds = 111
 			})
-			b := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+			b := client.Create(factories.ChampionshipGameEvent.For(gameB, "game"), func(e *models.ChampionshipGameEvent) {
 				e.UserID = tenantB.ID
 				e.ChampionshipID = champB.ID
 				e.ElapsedSeconds = 222
@@ -1326,32 +1326,32 @@ func TestTenantIsolation_ChampionshipGameEvent(t *testing.T) {
 		client.Freeze()
 		tenantA := client.Create(factories.User)
 		tenantB := client.Create(factories.User)
-		champA := client.Create(factories.Championship.For("user", tenantA))
-		champB := client.Create(factories.Championship.For("user", tenantB))
-		gameA := client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
-		gameB := client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
+		champA := client.Create(factories.Championship.For(tenantA, "user"))
+		champB := client.Create(factories.Championship.For(tenantB, "user"))
+		gameA := client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
+		gameB := client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
 
-		activeA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+		activeA := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 			e.UserID = tenantA.ID
 			e.ChampionshipID = champA.ID
 			e.ElapsedSeconds = 101
 		})
-		toDeleteA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+		toDeleteA := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 			e.UserID = tenantA.ID
 			e.ChampionshipID = champA.ID
 			e.ElapsedSeconds = 202
 		})
-		toSoftDeleteA := client.Create(factories.ChampionshipGameEvent.For("game", gameA), func(e *models.ChampionshipGameEvent) {
+		toSoftDeleteA := client.Create(factories.ChampionshipGameEvent.For(gameA, "game"), func(e *models.ChampionshipGameEvent) {
 			e.UserID = tenantA.ID
 			e.ChampionshipID = champA.ID
 			e.ElapsedSeconds = 303
 		})
-		activeB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+		activeB := client.Create(factories.ChampionshipGameEvent.For(gameB, "game"), func(e *models.ChampionshipGameEvent) {
 			e.UserID = tenantB.ID
 			e.ChampionshipID = champB.ID
 			e.ElapsedSeconds = 404
 		})
-		deletedB := client.Create(factories.ChampionshipGameEvent.For("game", gameB), func(e *models.ChampionshipGameEvent) {
+		deletedB := client.Create(factories.ChampionshipGameEvent.For(gameB, "game"), func(e *models.ChampionshipGameEvent) {
 			e.UserID = tenantB.ID
 			e.ChampionshipID = champB.ID
 			e.ElapsedSeconds = 505
@@ -1548,21 +1548,21 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 		getID:       func(m models.ChampionshipAuditLog) int64 { return m.ID },
 		getUserID:   func(m models.ChampionshipAuditLog) int64 { return m.UserID },
 		createBoth: func(t *testing.T, client *laraveltest.Client, tenantA, tenantB models.User) (models.ChampionshipAuditLog, models.ChampionshipAuditLog) {
-			champA = client.Create(factories.Championship.For("user", tenantA))
-			champA2 = client.Create(factories.Championship.For("user", tenantA))
-			champB = client.Create(factories.Championship.For("user", tenantB))
-			gameA = client.Create(factories.ChampionshipGame.For("championship", champA), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
-			gameA2 = client.Create(factories.ChampionshipGame.For("championship", champA2), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
-			gameB = client.Create(factories.ChampionshipGame.For("championship", champB), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
+			champA = client.Create(factories.Championship.For(tenantA, "user"))
+			champA2 = client.Create(factories.Championship.For(tenantA, "user"))
+			champB = client.Create(factories.Championship.For(tenantB, "user"))
+			gameA = client.Create(factories.ChampionshipGame.For(champA, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
+			gameA2 = client.Create(factories.ChampionshipGame.For(champA2, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantA.ID })
+			gameB = client.Create(factories.ChampionshipGame.For(champB, "championship"), func(g *models.ChampionshipGame) { g.UserID = tenantB.ID })
 			recordedAt = client.Now()
 
-			a := client.Create(factories.ChampionshipAuditLog.For("championship", champA), func(l *models.ChampionshipAuditLog) {
+			a := client.Create(factories.ChampionshipAuditLog.For(champA, "championship"), func(l *models.ChampionshipAuditLog) {
 				l.UserID = tenantA.ID
 				l.ActorUserID = tenantA.ID
 				l.Action = "action_alpha"
 				l.Reason = new("Motivo Alpha")
 			})
-			b := client.Create(factories.ChampionshipAuditLog.For("championship", champB), func(l *models.ChampionshipAuditLog) {
+			b := client.Create(factories.ChampionshipAuditLog.For(champB, "championship"), func(l *models.ChampionshipAuditLog) {
 				l.UserID = tenantB.ID
 				l.ActorUserID = tenantB.ID
 				l.Action = "action_beta"
@@ -1627,7 +1627,7 @@ func TestTenantIsolation_ChampionshipAuditLog(t *testing.T) {
 		client := tests.New(t)
 		tenantA := client.Create(factories.User)
 		tenantB := client.Create(factories.User)
-		champA := client.Create(factories.Championship.For("user", tenantA))
+		champA := client.Create(factories.Championship.For(tenantA, "user"))
 		ctxA := client.ActingAs(&tenantA).Context()
 
 		entry := models.ChampionshipAuditLog{
@@ -1672,9 +1672,9 @@ func TestPublicLinkColumnsRejectedByTenancyUpdate(t *testing.T) {
 	owner := client.Create(factories.User)
 	ctx := client.ActingAs(&owner).Context()
 
-	player := client.Create(factories.Player.For("user", owner))
-	match := client.Create(factories.HockeyMatch.For("user", owner))
-	champ := client.Create(factories.Championship.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
+	match := client.Create(factories.HockeyMatch.For(owner, "user"))
+	champ := client.Create(factories.Championship.For(owner, "user"))
 
 	tokenCols := db.Values{
 		"public_token_hash": strings.Repeat("a", 64),

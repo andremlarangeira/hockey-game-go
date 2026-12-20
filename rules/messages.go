@@ -251,8 +251,12 @@ func StrictBoolean() validation.Rule {
 	})
 }
 
+// MaxRasterImageDimension is the maximum allowed width or height (in pixels) for uploaded raster images.
+const MaxRasterImageDimension = 4096
+
 // ValidRasterImage decodes the uploaded image header with stdlib/webp decoders to confirm
-// it is genuinely a JPG, PNG, or WEBP raster image (beyond magic bytes or MIME sniffing).
+// it is genuinely a JPG, PNG, or WEBP raster image within MaxRasterImageDimension bounds
+// (beyond magic bytes or MIME sniffing).
 func ValidRasterImage() validation.Rule {
 	return rule.Func(func(_ context.Context, field validation.Field) error {
 		file, ok := field.File()
@@ -265,15 +269,22 @@ func ValidRasterImage() validation.Rule {
 		}
 		defer f.Close()
 
-		_, format, err := image.DecodeConfig(f)
+		cfg, format, err := image.DecodeConfig(f)
 		if err != nil {
 			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
 		}
 		switch format {
 		case "jpeg", "png", "webp":
-			return nil
 		default:
 			return field.Fail("O arquivo de :attribute deve ser uma imagem raster válida (JPG, PNG ou WEBP).")
 		}
+		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxRasterImageDimension || cfg.Height > MaxRasterImageDimension {
+			return field.Fail(fmt.Sprintf(
+				"As dimensões da imagem de :attribute não podem ultrapassar %dx%d pixels.",
+				MaxRasterImageDimension,
+				MaxRasterImageDimension,
+			))
+		}
+		return nil
 	})
 }

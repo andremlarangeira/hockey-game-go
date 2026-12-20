@@ -124,6 +124,64 @@ func PlayerETag(data PlayerData) string {
 	return formatETagFromHash(PlayerHash(data))
 }
 
+// ChampionshipHash returns a canonical 32-hex-char SHA-256 prefix over LayoutVersion and all ChampionshipData fields.
+func ChampionshipHash(data ChampionshipData) string {
+	h := sha256.New()
+	writeStringField(h, "championship:"+LayoutVersion)
+	writeStringField(h, data.Name)
+	writeStringField(h, data.City)
+	writeStringField(h, data.Venue)
+	writeStringField(h, data.StatusLabel)
+	writeStringField(h, data.PrimaryColor)
+	writeStringField(h, data.SecondaryColor)
+	writeIntField(h, data.TeamsCount)
+	writeIntField(h, data.TotalGames)
+	writeIntField(h, data.FinishedGames)
+	writeIntField(h, data.TotalGoals)
+	writeStringField(h, data.ChampionName)
+	writeBoolField(h, data.HasLiveGame)
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:16])
+}
+
+// ChampionshipETag returns the weak HTTP ETag derived from ChampionshipHash without rendering the PNG.
+func ChampionshipETag(data ChampionshipData) string {
+	return formatETagFromHash(ChampionshipHash(data))
+}
+
+// ChampionshipGameHash returns a canonical 32-hex-char SHA-256 prefix over LayoutVersion and all ChampionshipGameData fields.
+func ChampionshipGameHash(data ChampionshipGameData) string {
+	h := sha256.New()
+	writeStringField(h, "championship_game:"+LayoutVersion)
+	writeStringField(h, data.ChampionshipName)
+	writeStringField(h, data.PhaseLabel)
+	writeStringField(h, data.GroupCode)
+	writeStringField(h, data.StatusLabel)
+	writeStringField(h, data.HomeName)
+	writeStringField(h, data.HomeColor)
+	writeIntField(h, data.HomeScore)
+	writeStringField(h, data.AwayName)
+	writeStringField(h, data.AwayColor)
+	writeIntField(h, data.AwayScore)
+	writeBoolField(h, data.IsBye)
+	writeBoolField(h, data.WentToOvertime)
+	writeBoolField(h, data.WentToShootout)
+	writeIntField(h, data.HomeShootoutScore)
+	writeIntField(h, data.AwayShootoutScore)
+	writeStringField(h, data.DateLabel)
+	writeIntField(h, len(data.Scorers))
+	for _, s := range data.Scorers {
+		writeStringField(h, s)
+	}
+	sum := h.Sum(nil)
+	return hex.EncodeToString(sum[:16])
+}
+
+// ChampionshipGameETag returns the weak HTTP ETag derived from ChampionshipGameHash without rendering the PNG.
+func ChampionshipGameETag(data ChampionshipGameData) string {
+	return formatETagFromHash(ChampionshipGameHash(data))
+}
+
 type lruEntry struct {
 	key string
 	val []byte
@@ -285,6 +343,22 @@ func (r *Renderer) RenderPlayer(ctx context.Context, data PlayerData) ([]byte, s
 	key := PlayerHash(data)
 	return r.renderCached(ctx, key, func() ([]byte, error) {
 		return RenderPlayer(data)
+	})
+}
+
+// RenderChampionship serves a cached PNG when present or acquires the semaphore to render and cache ChampionshipData.
+func (r *Renderer) RenderChampionship(ctx context.Context, data ChampionshipData) ([]byte, string, error) {
+	key := ChampionshipHash(data)
+	return r.renderCached(ctx, key, func() ([]byte, error) {
+		return RenderChampionship(data)
+	})
+}
+
+// RenderChampionshipGame serves a cached PNG when present or acquires the semaphore to render and cache ChampionshipGameData.
+func (r *Renderer) RenderChampionshipGame(ctx context.Context, data ChampionshipGameData) ([]byte, string, error) {
+	key := ChampionshipGameHash(data)
+	return r.renderCached(ctx, key, func() ([]byte, error) {
+		return RenderChampionshipGame(data)
 	})
 }
 

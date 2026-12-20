@@ -75,7 +75,7 @@ func TestMultipartMethodRealPatchAfterFileAndQueryOverride(t *testing.T) {
 	t.Run("player update", func(t *testing.T) {
 		client := tests.New(t, laraveltest.FakeDisk("public"))
 		user := client.Create(factories.User)
-		player := client.Create(factories.Player.For("user", user), func(p *models.Player) {
+		player := client.Create(factories.Player.For(user, "user"), func(p *models.Player) {
 			p.Name = "Original"
 			p.JerseyNumber = 10
 		})

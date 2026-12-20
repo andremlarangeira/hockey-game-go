@@ -15,7 +15,7 @@ var Goal = factory.New(func(fake *factory.Faker) models.Goal {
 		RemainingSeconds: 480,
 		RecordedAt:       fake.Now(),
 	}
-}).For("hockey_match", HockeyMatch).AfterMaking(func(goal *models.Goal) {
+}).For(HockeyMatch, "hockey_match").AfterMaking(func(goal *models.Goal) {
 	if goal.UserID == 0 && goal.HockeyMatch != nil {
 		goal.UserID = goal.HockeyMatch.UserID
 	}

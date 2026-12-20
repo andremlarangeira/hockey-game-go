@@ -13,7 +13,7 @@ var ChampionshipPlayer = factory.New(func(fake *factory.Faker) models.Championsh
 		Position:     models.PlayerPositionUniversal,
 		IsGoalkeeper: false,
 	}
-}).For("team", ChampionshipTeam).AfterMaking(func(player *models.ChampionshipPlayer) {
+}).For(ChampionshipTeam, "team").AfterMaking(func(player *models.ChampionshipPlayer) {
 	if player.Team != nil {
 		if player.ChampionshipID == 0 {
 			player.ChampionshipID = player.Team.ChampionshipID

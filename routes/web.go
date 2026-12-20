@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/championshipgames"
 	"app/handlers/championshipplayers"
+	"app/handlers/championshippubliclinks"
 	"app/handlers/championships"
 	"app/handlers/championshipstages"
 	"app/handlers/championshipteams"
@@ -19,6 +20,7 @@ import (
 	"app/handlers/matchpubliclinks"
 	"app/handlers/playerpubliclinks"
 	"app/handlers/players"
+	"app/handlers/publicchampionships"
 	"app/handlers/publicmatches"
 	"app/handlers/publicplayers"
 	"app/handlers/registrations"
@@ -129,8 +131,7 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		route.Get("/settings/security", security.Edit).Name("security.edit")
 		route.Put("/settings/password", security.Update).Name("user-password.update")
 
-		// Campeonatos (Fase 10 — CRUD, regras, equipes/logos, elenco, sorteio, desempate, mata-mata e mutações de jogo).
-		// Ficam para a Fase 11: GET /campeonatos/{championship}/jogos/{game}, link-publico* e /p/campeonatos*.
+		// Campeonatos (Fases 10 e 11 — CRUD, regras, equipes/logos, elenco, sorteio, desempate, mata-mata, placar ao vivo e link público).
 		route.Get("/campeonatos", championships.Index).Name("championships.index")
 		route.Post("/campeonatos", championships.Store).Name("championships.store")
 		route.Get("/campeonatos/{championship}", championships.Show).
@@ -141,6 +142,12 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 			Where("championship", routing.Number).Name("championships.rules.update")
 		route.Get("/campeonatos/{championship}/resumo", championships.Summary).
 			Where("championship", routing.Number).Name("championships.summary")
+		route.Post("/campeonatos/{championship}/link-publico", championshippubliclinks.Store).
+			Where("championship", routing.Number).Name("championships.public-link.store")
+		route.Post("/campeonatos/{championship}/link-publico/regenerar", championshippubliclinks.Regenerate).
+			Where("championship", routing.Number).Name("championships.public-link.regenerate")
+		route.Delete("/campeonatos/{championship}/link-publico", championshippubliclinks.Destroy).
+			Where("championship", routing.Number).Name("championships.public-link.destroy")
 
 		// Escudos de equipe aceitam até 4096 KB na validação; 6 MiB de Body/Uploads acomoda overhead multipart e campos,
 		// e qualquer 413 acima disso é convertido em erro pt-BR no campo logo em bootstrap/app.go.
@@ -183,6 +190,8 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 		route.Post("/campeonatos/{championship}/gerar-mata-mata", championshipstages.GenerateBracket).
 			Where("championship", routing.Number).Name("championships.bracket.generate")
 
+		route.Get("/campeonatos/{championship}/jogos/{game}", championshipgames.ShowLive).
+			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.live")
 		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/jogos/{game}/agendamento", championshipgames.Schedule).
 			Where("championship", routing.Number).Where("game", routing.Number).Name("championships.games.schedule")
 		route.Match([]string{http.MethodPut, http.MethodPatch}, "/campeonatos/{championship}/jogos/{game}", championshipgames.Schedule).
@@ -207,6 +216,8 @@ func Web(route *routing.Router, cfg *config.Config, registrationEnabled bool) {
 	route.Middleware(web.MiddlewareFunc(throttlePublicByIP)).Group(func(route *routing.Router) {
 		route.Get("/p/partidas/{token}", publicmatches.Show).Name("public.matches.show")
 		route.Get("/p/jogadores/{token}", publicplayers.Show).Name("public.players.show")
+		route.Get("/p/campeonatos/{token}", publicchampionships.Show).Name("public.championships.show")
+		route.Get("/p/campeonatos/{token}/jogos/{game}", publicchampionships.Game).Name("public.championships.games.show")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {
@@ -220,6 +231,8 @@ func PublicImages(route *routing.Router, _ *config.Config) {
 	route.Middleware(web.MiddlewareFunc(throttlePublicByIP)).Group(func(route *routing.Router) {
 		route.Get("/p/partidas/{token}/imagem.png", publicmatches.Image).Name("public.matches.image")
 		route.Get("/p/jogadores/{token}/imagem.png", publicplayers.Image).Name("public.players.image")
+		route.Get("/p/campeonatos/{token}/imagem.png", publicchampionships.Image).Name("public.championships.image")
+		route.Get("/p/campeonatos/{token}/jogos/{game}/imagem.png", publicchampionships.GameImage).Name("public.championships.games.image")
 	})
 }
 

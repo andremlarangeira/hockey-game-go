@@ -33,6 +33,7 @@ const {
     flushChampionshipQueue,
     flushQueue,
     generateClientUuid,
+    isCsrfTokenMismatch,
     isPermanentFailure,
     isPermanentFailureStatus,
     loadChampionshipQueue,
@@ -58,7 +59,7 @@ class MemoryStorage {
     }
 }
 
-// 1. Classificação de status HTTP
+// 1. Classificação de status HTTP (incluindo distinção entre 403 CSRF e 403 de autorização)
 for (const status of [400, 403, 404, 405, 409, 410, 422]) {
     assert.equal(
         isPermanentFailureStatus(status),
@@ -66,13 +67,23 @@ for (const status of [400, 403, 404, 405, 409, 410, 422]) {
         `status ${status} deve ser falha permanente`,
     );
 }
-for (const status of [0, 200, 201, 401, 419, 429, 500, 502, 503, 504]) {
+for (const status of [0, 200, 201, 401, 429, 500, 502, 503, 504]) {
     assert.equal(
         isPermanentFailureStatus(status),
         false,
         `status ${status} deve continuar com retry`,
     );
 }
+assert.equal(
+    isPermanentFailureStatus(403, true),
+    false,
+    '403 com X-CSRF-Error: token-mismatch deve continuar com retry/relogin',
+);
+assert.equal(isCsrfTokenMismatch(403, 'token-mismatch'), true);
+assert.equal(isCsrfTokenMismatch(403, 'TOKEN-MISMATCH'), true);
+assert.equal(isCsrfTokenMismatch(403, null, 'CSRF token mismatch.'), true);
+assert.equal(isCsrfTokenMismatch(403, null, 'Forbidden'), false);
+assert.equal(isCsrfTokenMismatch(401, 'token-mismatch'), false);
 
 // 2. Extração de mensagem de erro em pt-BR das validações do Laravel
 assert.equal(
@@ -94,7 +105,7 @@ assert.equal(
     'Os dados da partida foram recusados pela validação do servidor.',
 );
 
-// 3. Fluxo de envio: rede, 401/419/429, 5xx fazem retry; 4xx (exceto 401/419/429) vira falha permanente
+// 3. Fluxo de envio: rede, 401, 403 CSRF, 429 e 5xx fazem retry; 4xx (inclusive 403 de autorização) vira falha permanente
 const storage = new MemoryStorage();
 enqueueMatch(storage, 9, { home_score: 2 });
 assert.equal(loadQueue(storage, 9).length, 1);
@@ -113,8 +124,9 @@ assert.equal(isPermanentFailure(loadQueue(storage, 9)[0]), false);
 assert.equal(loadQueue(storage, 9)[0].attempts, 1);
 
 let result = await flushQueue(storage, 9, async () => ({
-    status: 419,
+    status: 403,
     ok: false,
+    csrfError: true,
     error: 'Sessão expirada',
 }));
 assert.equal(result.relogin, true);
@@ -187,6 +199,55 @@ assert.equal(
     0,
     'a confirmação remove a fila após retry manual',
 );
+
+// 3b. 403 de autorização comum (sem csrfError) vira falha permanente e NÃO dispara relogin
+const auth403Storage = new MemoryStorage();
+enqueueMatch(auth403Storage, 9, { home_score: 1 });
+const auth403Result = await flushQueue(auth403Storage, 9, async () => ({
+    status: 403,
+    ok: false,
+    csrfError: false,
+    error: 'Você não tem permissão para salvar esta partida.',
+}));
+assert.equal(auth403Result.relogin, false);
+assert.equal(auth403Result.failed, 1);
+assert.equal(auth403Result.pending, 0);
+assert.equal(isPermanentFailure(loadQueue(auth403Storage, 9)[0]), true);
+
+// 3c. 403 de CSRF na fila de campeonato dispara relogin e mantém pendente; 403 comum falha permanentemente
+const champ403Storage = new MemoryStorage();
+enqueueChampionshipEvent(champ403Storage, 7, {
+    championship_id: 3,
+    game_id: 30,
+    action: 'goal',
+    payload: { side: 'home', scorer_id: 1 },
+});
+const champCsrfResult = await flushChampionshipQueue(
+    champ403Storage,
+    7,
+    async () => ({
+        status: 403,
+        ok: false,
+        csrfError: true,
+        error: 'Sessão expirada',
+    }),
+);
+assert.equal(champCsrfResult.relogin, true);
+assert.equal(champCsrfResult.failed, 0);
+assert.equal(champCsrfResult.pending, 1);
+const champAuthResult = await flushChampionshipQueue(
+    champ403Storage,
+    7,
+    async () => ({
+        status: 403,
+        ok: false,
+        csrfError: false,
+        error: 'Sem permissão',
+    }),
+);
+assert.equal(champAuthResult.relogin, false);
+assert.equal(champAuthResult.failed, 1);
+assert.equal(champAuthResult.pending, 0);
 
 // 4. Compatibilidade com itens antigos já gravados sem campos novos (sem status/permanent_failure/attempts = pendente)
 storage.setItem(
@@ -462,10 +523,13 @@ assert.equal(
     '[]',
 );
 
-// 8. Mapeamento de 419/429/401/422 via extractHttpError (reutilizado em draw/Index.vue)
-const drawFallback = (status) => {
-    if (status === 401 || status === 419) {
+// 8. Mapeamento de 403 (CSRF vs autorização), 429, 401 e 422 via extractHttpError (reutilizado em draw/Index.vue)
+const drawFallback = (status, csrfError = false) => {
+    if (status === 401 || (status === 403 && csrfError)) {
         return 'Sua sessão expirou. Recarregue a página e tente novamente.';
+    }
+    if (status === 403) {
+        return 'Você não tem permissão para realizar o sorteio.';
     }
     if (status === 429) {
         return 'Muitas tentativas. Aguarde um instante e tente de novo.';
@@ -474,12 +538,26 @@ const drawFallback = (status) => {
 };
 
 assert.equal(
-    extractHttpError({ message: 'CSRF token mismatch.' }, 419, drawFallback),
+    extractHttpError({ message: 'CSRF token mismatch.' }, 403, drawFallback),
     'Sua sessão expirou. Recarregue a página e tente novamente.',
 );
 assert.equal(
-    extractHttpError({ message: 'Page Expired' }, 419, drawFallback),
+    extractHttpError({ message: 'Forbidden' }, 403, drawFallback, {
+        csrfError: true,
+    }),
     'Sua sessão expirou. Recarregue a página e tente novamente.',
+);
+assert.equal(
+    extractHttpError({ message: 'Forbidden' }, 403, drawFallback),
+    'Você não tem permissão para realizar o sorteio.',
+);
+assert.equal(
+    extractMatchError({ message: 'Forbidden' }, 403),
+    'Você não tem permissão para salvar esta partida.',
+);
+assert.equal(
+    extractMatchError({ message: 'CSRF token mismatch.' }, 403),
+    'Sessão expirada. Entre novamente para enviar a partida.',
 );
 assert.equal(
     extractHttpError({ message: 'Too Many Attempts.' }, 429, drawFallback),

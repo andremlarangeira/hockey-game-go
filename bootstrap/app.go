@@ -247,8 +247,8 @@ func formatInputErrorPtBR(fields validation.Errors) string {
 	}
 }
 
-func finishError(r *web.Request, res *web.Response, _ error) *web.Response {
-	if res.Status == 419 && r.Header.Get("X-Inertia") != "" {
+func finishError(r *web.Request, res *web.Response, err error) *web.Response {
+	if errors.Is(err, middleware.ErrCSRFTokenMismatch) && r.Header.Get("X-Inertia") != "" {
 		return web.Back().
 			WithStatus(http.StatusSeeOther).
 			With("status", rules.SessionExpiredMessage)

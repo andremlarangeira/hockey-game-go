@@ -515,3 +515,129 @@ func TestPNGLRUEnforces128EntryLimit(t *testing.T) {
 		t.Fatalf("expected evicted d1 to re-render, RenderCount=%d want %d", rSmall.RenderCount(), before+1)
 	}
 }
+
+func TestChampionshipETagChangesForEveryFieldAndRendererCache(t *testing.T) {
+	baseChamp := ChampionshipData{
+		Name:           "Copa Sul",
+		City:           "Curitiba",
+		Venue:          "Arena",
+		StatusLabel:    "Em andamento",
+		PrimaryColor:   "#166534",
+		SecondaryColor: "#f59e0b",
+		TeamsCount:     4,
+		TotalGames:     6,
+		FinishedGames:  3,
+		TotalGoals:     12,
+		ChampionName:   "Lobos",
+		HasLiveGame:    true,
+	}
+	baseChampHash := ChampionshipHash(baseChamp)
+	if ChampionshipETag(baseChamp) != formatETagFromHash(baseChampHash) {
+		t.Fatal("ChampionshipETag mismatch")
+	}
+
+	champVal := reflect.ValueOf(baseChamp)
+	champType := champVal.Type()
+	for i := range champType.NumField() {
+		f := champType.Field(i)
+		mut := reflect.New(champType).Elem()
+		mut.Set(champVal)
+		field := mut.Field(i)
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString(field.String() + "_changed")
+		case reflect.Int:
+			field.SetInt(field.Int() + 1)
+		case reflect.Bool:
+			field.SetBool(!field.Bool())
+		default:
+			t.Fatalf("unhandled ChampionshipData field %s kind %s", f.Name, field.Kind())
+		}
+		if ChampionshipHash(mut.Interface().(ChampionshipData)) == baseChampHash {
+			t.Fatalf("ChampionshipHash did not change when field %s was mutated", f.Name)
+		}
+	}
+
+	baseGame := ChampionshipGameData{
+		ChampionshipName:  "Copa Sul",
+		PhaseLabel:        "Final",
+		GroupCode:         "A",
+		StatusLabel:       "Ao vivo",
+		HomeName:          "Lobos",
+		HomeColor:         "#166534",
+		HomeScore:         2,
+		AwayName:          "Tigres",
+		AwayColor:         "#2563eb",
+		AwayScore:         1,
+		IsBye:             false,
+		WentToOvertime:    true,
+		WentToShootout:    true,
+		HomeShootoutScore: 3,
+		AwayShootoutScore: 2,
+		DateLabel:         "18/12/2026 20:00",
+		Scorers:           []string{"Ana", "Bia"},
+	}
+	baseGameHash := ChampionshipGameHash(baseGame)
+	if ChampionshipGameETag(baseGame) != formatETagFromHash(baseGameHash) {
+		t.Fatal("ChampionshipGameETag mismatch")
+	}
+
+	// Slice boundary collision test on Scorers.
+	splitA := baseGame
+	splitA.Scorers = []string{"ab", "c"}
+	splitB := baseGame
+	splitB.Scorers = []string{"a", "bc"}
+	if ChampionshipGameHash(splitA) == ChampionshipGameHash(splitB) {
+		t.Fatal("expected length-prefixed ChampionshipGameHash to avoid scorer slice collision")
+	}
+
+	gameVal := reflect.ValueOf(baseGame)
+	gameType := gameVal.Type()
+	for i := range gameType.NumField() {
+		f := gameType.Field(i)
+		mut := reflect.New(gameType).Elem()
+		mut.Set(gameVal)
+		field := mut.Field(i)
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString(field.String() + "_changed")
+		case reflect.Int:
+			field.SetInt(field.Int() + 1)
+		case reflect.Bool:
+			field.SetBool(!field.Bool())
+		case reflect.Slice:
+			field.Set(reflect.ValueOf([]string{"Outro"}))
+		default:
+			t.Fatalf("unhandled ChampionshipGameData field %s kind %s", f.Name, field.Kind())
+		}
+		if ChampionshipGameHash(mut.Interface().(ChampionshipGameData)) == baseGameHash {
+			t.Fatalf("ChampionshipGameHash did not change when field %s was mutated", f.Name)
+		}
+	}
+
+	// Verify Renderer LRU caching for both championship and championship game.
+	r := NewRenderer(RendererConfig{Concurrency: 2, WaitTimeout: 100 * time.Millisecond})
+	png1, etag1, err := r.RenderChampionship(context.Background(), baseChamp)
+	if err != nil || len(png1) == 0 || etag1 != ChampionshipETag(baseChamp) {
+		t.Fatalf("RenderChampionship 1st call: err=%v len=%d etag=%q", err, len(png1), etag1)
+	}
+	if r.RenderCount() != 1 {
+		t.Fatalf("RenderCount after 1st championship render = %d, want 1", r.RenderCount())
+	}
+	png2, _, err := r.RenderChampionship(context.Background(), baseChamp)
+	if err != nil || !bytes.Equal(png1, png2) || r.RenderCount() != 1 {
+		t.Fatalf("expected LRU hit on 2nd RenderChampionship: err=%v count=%d", err, r.RenderCount())
+	}
+
+	gPng1, gEtag1, err := r.RenderChampionshipGame(context.Background(), baseGame)
+	if err != nil || len(gPng1) == 0 || gEtag1 != ChampionshipGameETag(baseGame) {
+		t.Fatalf("RenderChampionshipGame 1st call: err=%v len=%d etag=%q", err, len(gPng1), gEtag1)
+	}
+	if r.RenderCount() != 2 {
+		t.Fatalf("RenderCount after 1st game render = %d, want 2", r.RenderCount())
+	}
+	gPng2, _, err := r.RenderChampionshipGame(context.Background(), baseGame)
+	if err != nil || !bytes.Equal(gPng1, gPng2) || r.RenderCount() != 2 {
+		t.Fatalf("expected LRU hit on 2nd RenderChampionshipGame: err=%v count=%d", err, r.RenderCount())
+	}
+}

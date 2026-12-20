@@ -48,7 +48,7 @@ func TestPublicShareImagesHostHeaderInjectionIgnored(t *testing.T) {
 		"APP_URL": "https://hockey.example.test",
 	}))
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
@@ -101,15 +101,15 @@ func TestPublicMatchImagesMultiTenantIsolationAndDataParity(t *testing.T) {
 	tenantA := client.Create(factories.User)
 	tenantB := client.Create(factories.User)
 
-	scorerA1 := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	scorerA1 := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Falcão A1"
 		p.JerseyNumber = 11
 	})
-	scorerA2 := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	scorerA2 := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Lobo A2"
 		p.JerseyNumber = 22
 	})
-	scorerB := client.Create(factories.Player.For("user", tenantB), func(p *models.Player) {
+	scorerB := client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) {
 		p.Name = "Águia B1"
 		p.JerseyNumber = 33
 	})
@@ -245,18 +245,18 @@ func TestPublicPlayerImagesMultiTenantIsolationMisalignedIDs(t *testing.T) {
 
 	// Extra players so player.ID != user.ID in both tenants.
 	for i := range 3 {
-		client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+		client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 			p.Name = "Extra " + strconv.Itoa(i+1)
 			p.JerseyNumber = 60 + i
 		})
 	}
 
-	playerA := client.Create(factories.Player.For("user", tenantA), func(p *models.Player) {
+	playerA := client.Create(factories.Player.For(tenantA, "user"), func(p *models.Player) {
 		p.Name = "Atleta Alfa"
 		p.JerseyNumber = 14
 		p.Level = numeric.MustParse("4.5")
 	})
-	playerB := client.Create(factories.Player.For("user", tenantB), func(p *models.Player) {
+	playerB := client.Create(factories.Player.For(tenantB, "user"), func(p *models.Player) {
 		p.Name = "Atleta Beta"
 		p.JerseyNumber = 27
 		p.Level = numeric.MustParse("3.5")
@@ -360,7 +360,7 @@ func TestPublicPlayerImagesMultiTenantIsolationMisalignedIDs(t *testing.T) {
 func TestPublicShareImagesHeadReturnsEmptyBodyAndContentLength(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
@@ -420,7 +420,7 @@ func TestPublicShareImagesBareNoCookiesAndNoSessionRows(t *testing.T) {
 		"SESSION_DRIVER": "database",
 	}))
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner))
+	player := client.Create(factories.Player.For(owner, "user"))
 
 	created := client.ActingAs(&owner).
 		PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).
@@ -502,7 +502,7 @@ func TestPublicShareImagesBareNoCookiesAndNoSessionRows(t *testing.T) {
 func TestPublicShareImagesETag304RevocationAndLRUHit(t *testing.T) {
 	client := tests.New(t)
 	owner := client.Create(factories.User)
-	player := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+	player := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 		p.Name = "Atleta Cache"
 		p.JerseyNumber = 12
 	})
@@ -636,7 +636,7 @@ func TestPublicShareImagesSemaphoreReturns503WhenSaturatedAndRecovers(t *testing
 
 	tokens := make([]string, capacity+1)
 	for i := range capacity + 1 {
-		player := client.Create(factories.Player.For("user", owner), func(p *models.Player) {
+		player := client.Create(factories.Player.For(owner, "user"), func(p *models.Player) {
 			p.Name = "Atleta Semáforo " + strconv.Itoa(i+1)
 			p.JerseyNumber = 10 + i
 		})
@@ -740,7 +740,7 @@ func TestAppRouteURLFailClosedHTTPNoEvilHostLeak(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := tests.New(t, tc.opts...)
 			owner := client.Create(factories.User)
-			player := client.Create(factories.Player.For("user", owner))
+			player := client.Create(factories.Player.For(owner, "user"))
 
 			created := client.ActingAs(&owner).
 				PostJSON("/partidas", makeMatchPayload(t, client, owner, player, nil)).

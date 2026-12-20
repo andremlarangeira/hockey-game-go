@@ -31,4 +31,4 @@ var HockeyMatch = factory.New(func(fake *factory.Faker) models.HockeyMatch {
 		StartedAt:  new(now.Add(-30 * time.Minute)),
 		FinishedAt: new(now),
 	}
-}).For("user", User)
+}).For(User, "user")
