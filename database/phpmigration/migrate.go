@@ -285,6 +285,10 @@ func inspect(ctx context.Context) (Report, error) {
 }
 
 func execute(txCtx context.Context) (Report, error) {
+	if _, err := db.Exec(txCtx, "SET LOCAL lock_timeout = '10s'"); err != nil {
+		return Report{}, fmt.Errorf("phpmigration: falha ao definir lock_timeout: %w", err)
+	}
+
 	report := Report{
 		DryRun:            false,
 		TotalGoMigrations: len(migrations.All),

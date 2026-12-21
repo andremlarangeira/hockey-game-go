@@ -482,6 +482,276 @@ func TestPhpToGoMigrationFullPostgresLifecycle(t *testing.T) {
 	}
 }
 
+func TestPhpToGoMigrationDisabledPublicTokensReturn404(t *testing.T) {
+	basePG := localPostgresURLForMigrationTest(t)
+	_, isolatedURL := createIsolatedPostgresSchema(t, basePG)
+	appKey := randomAppKeyForTest(t)
+	client := newRawPostgresTestClient(t, isolatedURL, appKey)
+	ctx := client.Context()
+
+	const (
+		enabledMatchToken  = "MatchToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		enabledPlayerToken = "PlayrToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		enabledChampToken  = "ChampToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		disabledMatchToken = "DisabledMt0123456789AbCdEfGhIjKlMnOpQrSt"
+		disabledPlayerTok  = "DisabledPl0123456789AbCdEfGhIjKlMnOpQrSt"
+		disabledChampToken = "DisabledCh0123456789AbCdEfGhIjKlMnOpQrSt"
+		userPass           = "SegredoForte123!"
+	)
+	for _, tok := range []string{
+		enabledMatchToken, enabledPlayerToken, enabledChampToken,
+		disabledMatchToken, disabledPlayerTok, disabledChampToken,
+	} {
+		if len(tok) != tenancy.PublicTokenLength {
+			t.Fatalf("test token %q len = %d, want %d", tok, len(tok), tenancy.PublicTokenLength)
+		}
+	}
+
+	seed := seedLegacyPHPSchemaAndData(t, ctx, enabledMatchToken, enabledPlayerToken, enabledChampToken, userPass)
+	now := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
+
+	// Insert legacy records with public_token IS NOT NULL AND public_enabled_at IS NULL.
+	disabledPlayerID, err := db.SelectOne[int64](ctx,
+		`INSERT INTO players (user_id, name, jersey_number, level, present, public_token, public_enabled_at, created_at, updated_at)
+		 VALUES (?, 'Jogador Revogado', 22, 4.0, true, ?, NULL, ?, ?) RETURNING id`,
+		seed.userID, disabledPlayerTok, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert disabled-link player: %v", err)
+	}
+
+	settingsJSON := `{"minutes":10,"periods":2,"rest_seconds":120,"countdown_seconds":5}`
+	rosterJSON := fmt.Sprintf(
+		`{"home":{"name":"Verdes","color":"#166534","players":[{"id":%d,"name":"Jogador Revogado","jersey_number":22,"level":4.0}]},"away":{"name":"Azuis","color":"#2563eb","players":[]}}`,
+		disabledPlayerID,
+	)
+	disabledMatchID, err := db.SelectOne[int64](ctx,
+		`INSERT INTO matches (user_id, client_uuid, home_score, away_score, settings, roster, timeline, started_at, finished_at, public_token, public_enabled_at, created_at, updated_at)
+		 VALUES (?, ?, 2, 1, ?::jsonb, ?::jsonb, '[]'::jsonb, ?, ?, ?, NULL, ?, ?) RETURNING id`,
+		seed.userID, uuid.NewV7(), settingsJSON, rosterJSON, now, now.Add(20*time.Minute), disabledMatchToken, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert disabled-link match: %v", err)
+	}
+
+	rulesJSON := db.NewJSON(models.DefaultChampionshipRules())
+	disabledChampID, err := db.SelectOne[int64](ctx,
+		`INSERT INTO championships (user_id, name, city, status, rules, public_token, public_enabled_at, created_at, updated_at)
+		 VALUES (?, 'Copa Revogada', 'Campinas', 'draft', ?, ?, NULL, ?, ?) RETURNING id`,
+		seed.userID, rulesJSON, disabledChampToken, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert disabled-link championship: %v", err)
+	}
+
+	client.Command("migrate:from-php").AssertSuccessful()
+
+	// Verify tokens were converted while public_enabled_at remained NULL.
+	disabledMatch, err := model.Find[models.HockeyMatch](ctx, disabledMatchID)
+	if err != nil {
+		t.Fatalf("load disabled match: %v", err)
+	}
+	if disabledMatch.PublicTokenHash == nil || *disabledMatch.PublicTokenHash != tenancy.HashPublicToken(disabledMatchToken) {
+		t.Fatalf("disabled match hash mismatch: got=%v", disabledMatch.PublicTokenHash)
+	}
+	if disabledMatch.PublicTokenEnc == nil || disabledMatch.PublicTokenEnc.Value != disabledMatchToken {
+		t.Fatalf("disabled match enc mismatch: got=%#v", disabledMatch.PublicTokenEnc)
+	}
+	if disabledMatch.PublicEnabledAt != nil {
+		t.Fatalf("expected disabled match public_enabled_at to remain nil, got %v", disabledMatch.PublicEnabledAt)
+	}
+
+	disabledPlayer, err := model.Find[models.Player](ctx, disabledPlayerID)
+	if err != nil {
+		t.Fatalf("load disabled player: %v", err)
+	}
+	if disabledPlayer.PublicTokenHash == nil || *disabledPlayer.PublicTokenHash != tenancy.HashPublicToken(disabledPlayerTok) {
+		t.Fatalf("disabled player hash mismatch: got=%v", disabledPlayer.PublicTokenHash)
+	}
+	if disabledPlayer.PublicTokenEnc == nil || disabledPlayer.PublicTokenEnc.Value != disabledPlayerTok {
+		t.Fatalf("disabled player enc mismatch: got=%#v", disabledPlayer.PublicTokenEnc)
+	}
+	if disabledPlayer.PublicEnabledAt != nil {
+		t.Fatalf("expected disabled player public_enabled_at to remain nil, got %v", disabledPlayer.PublicEnabledAt)
+	}
+
+	disabledChamp, err := model.Find[models.Championship](ctx, disabledChampID)
+	if err != nil {
+		t.Fatalf("load disabled championship: %v", err)
+	}
+	if disabledChamp.PublicTokenHash == nil || *disabledChamp.PublicTokenHash != tenancy.HashPublicToken(disabledChampToken) {
+		t.Fatalf("disabled championship hash mismatch: got=%v", disabledChamp.PublicTokenHash)
+	}
+	if disabledChamp.PublicEnabledAt != nil {
+		t.Fatalf("expected disabled championship public_enabled_at to remain nil, got %v", disabledChamp.PublicEnabledAt)
+	}
+
+	// Disabled links (public_enabled_at IS NULL) must return 404.
+	client.Get("/p/partidas/" + disabledMatchToken).AssertNotFound()
+	client.Get("/p/partidas/" + disabledMatchToken + "/imagem.png").AssertNotFound()
+	client.Get("/p/jogadores/" + disabledPlayerTok).AssertNotFound()
+	client.Get("/p/jogadores/" + disabledPlayerTok + "/imagem.png").AssertNotFound()
+	client.Get("/p/campeonatos/" + disabledChampToken).AssertNotFound()
+
+	// Enabled links must continue returning 200.
+	client.Get("/p/partidas/" + enabledMatchToken).
+		AssertOK().
+		AssertInertia("public/matches/Show")
+	client.Get("/p/jogadores/" + enabledPlayerToken).
+		AssertOK().
+		AssertInertia("public/players/Show")
+	client.Get("/p/campeonatos/" + enabledChampToken).
+		AssertOK()
+}
+
+func TestPhpToGoMigrationRollbackOnUniqueViolation(t *testing.T) {
+	basePG := localPostgresURLForMigrationTest(t)
+
+	const (
+		matchToken = "MatchToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		playerTok  = "PlayrToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		champToken = "ChampToken0123456789AbCdEfGhIjKlMnOpQrSt"
+		userPass   = "SegredoForte123!"
+	)
+
+	trackedTables := []string{
+		"users",
+		"players",
+		"matches",
+		"match_players",
+		"goals",
+		"championships",
+		"sessions",
+		"cache",
+		"cache_locks",
+		"migrations",
+	}
+
+	assertLegacyStateIntact := func(t *testing.T, ctx context.Context, beforeCounts map[string]int64, beforeMigrations []string) {
+		t.Helper()
+
+		for _, tbl := range []string{"matches", "players", "championships"} {
+			if !pgColumnExists(t, ctx, tbl, "public_token") {
+				t.Fatalf("rollback failed: %s.public_token was dropped", tbl)
+			}
+			if pgColumnExists(t, ctx, tbl, "public_token_hash") || pgColumnExists(t, ctx, tbl, "public_token_enc") {
+				t.Fatalf("rollback failed: hash/enc columns remain on %s", tbl)
+			}
+			if pgConstraintExists(t, ctx, tbl, tbl+"_public_token_hash_unique") {
+				t.Fatalf("rollback failed: %s_public_token_hash_unique constraint remains", tbl)
+			}
+		}
+
+		if got := pgColumnDataType(t, ctx, "sessions", "last_activity"); got != "integer" {
+			t.Fatalf("rollback failed: sessions.last_activity type = %q, want integer", got)
+		}
+		if got := pgColumnDataType(t, ctx, "cache", "expiration"); got != "bigint" {
+			t.Fatalf("rollback failed: cache.expiration type = %q, want bigint", got)
+		}
+		if got := pgColumnDataType(t, ctx, "cache_locks", "expiration"); got != "bigint" {
+			t.Fatalf("rollback failed: cache_locks.expiration type = %q, want bigint", got)
+		}
+
+		if pgConstraintExists(t, ctx, "matches", "matches_user_id_client_uuid_unique") {
+			t.Fatal("rollback failed: matches_user_id_client_uuid_unique constraint remains")
+		}
+		if pgIndexExists(t, ctx, "goals", "goals_match_id_index") {
+			t.Fatal("rollback failed: goals_match_id_index remains")
+		}
+
+		for _, tbl := range trackedTables {
+			if got := pgTableCount(t, ctx, tbl); got != beforeCounts[tbl] {
+				t.Fatalf("rollback failed: table %s count = %d, want %d", tbl, got, beforeCounts[tbl])
+			}
+		}
+
+		afterMigrations, err := db.Select[string](ctx, "SELECT migration FROM migrations ORDER BY id")
+		if err != nil {
+			t.Fatalf("read migrations after rollback: %v", err)
+		}
+		if len(afterMigrations) != len(beforeMigrations) {
+			t.Fatalf("rollback failed: migrations rows = %d, want %d", len(afterMigrations), len(beforeMigrations))
+		}
+		for i := range beforeMigrations {
+			if afterMigrations[i] != beforeMigrations[i] {
+				t.Fatalf("rollback failed: migration[%d] = %q, want %q", i, afterMigrations[i], beforeMigrations[i])
+			}
+		}
+	}
+
+	t.Run("duplicate_user_client_uuid", func(t *testing.T) {
+		_, isolatedURL := createIsolatedPostgresSchema(t, basePG)
+		client := newRawPostgresTestClient(t, isolatedURL, randomAppKeyForTest(t))
+		ctx := client.Context()
+
+		seed := seedLegacyPHPSchemaAndData(t, ctx, matchToken, playerTok, champToken, userPass)
+
+		// Remove global unique constraint and insert a duplicate (user_id, client_uuid) pair
+		// so applySchemaAdjustments fails AFTER public_token and runtime-table DDL ran in the tx.
+		if _, err := db.Exec(ctx, "ALTER TABLE matches DROP CONSTRAINT matches_client_uuid_unique"); err != nil {
+			t.Fatalf("drop legacy matches_client_uuid_unique: %v", err)
+		}
+		if _, err := db.Exec(ctx,
+			`INSERT INTO matches (user_id, client_uuid, home_score, away_score, settings, roster, timeline, created_at, updated_at)
+			 VALUES (?, ?, 0, 0, '{}'::jsonb, '{"home":{"name":"A","color":"#166534","players":[]},"away":{"name":"B","color":"#2563eb","players":[]}}'::jsonb, '[]'::jsonb, NOW(), NOW())`,
+			seed.userID, seed.matchClientUUID,
+		); err != nil {
+			t.Fatalf("insert duplicate (user_id, client_uuid) match: %v", err)
+		}
+
+		beforeCounts := make(map[string]int64, len(trackedTables))
+		for _, tbl := range trackedTables {
+			beforeCounts[tbl] = pgTableCount(t, ctx, tbl)
+		}
+		beforeMigrations, err := db.Select[string](ctx, "SELECT migration FROM migrations ORDER BY id")
+		if err != nil {
+			t.Fatalf("read baseline migrations: %v", err)
+		}
+
+		client.Command("migrate:from-php").
+			AssertFailed().
+			AssertErrorOutputContains("matches_user_id_client_uuid_unique")
+
+		assertLegacyStateIntact(t, ctx, beforeCounts, beforeMigrations)
+	})
+
+	t.Run("duplicate_public_token", func(t *testing.T) {
+		_, isolatedURL := createIsolatedPostgresSchema(t, basePG)
+		client := newRawPostgresTestClient(t, isolatedURL, randomAppKeyForTest(t))
+		ctx := client.Context()
+
+		seed := seedLegacyPHPSchemaAndData(t, ctx, matchToken, playerTok, champToken, userPass)
+
+		// Remove players_public_token_unique and insert a duplicate public_token on players
+		// so players fails AFTER matches was already converted inside the same tx.
+		if _, err := db.Exec(ctx, "ALTER TABLE players DROP CONSTRAINT players_public_token_unique"); err != nil {
+			t.Fatalf("drop legacy players_public_token_unique: %v", err)
+		}
+		if _, err := db.Exec(ctx,
+			`INSERT INTO players (user_id, name, jersey_number, level, present, public_token, public_enabled_at, created_at, updated_at)
+			 VALUES (?, 'Duplicado', 99, 3.0, true, ?, NOW(), NOW(), NOW())`,
+			seed.userID, playerTok,
+		); err != nil {
+			t.Fatalf("insert duplicate public_token player: %v", err)
+		}
+
+		beforeCounts := make(map[string]int64, len(trackedTables))
+		for _, tbl := range trackedTables {
+			beforeCounts[tbl] = pgTableCount(t, ctx, tbl)
+		}
+		beforeMigrations, err := db.Select[string](ctx, "SELECT migration FROM migrations ORDER BY id")
+		if err != nil {
+			t.Fatalf("read baseline migrations: %v", err)
+		}
+
+		client.Command("migrate:from-php").
+			AssertFailed().
+			AssertErrorOutputContains("players_public_token_hash_unique")
+
+		assertLegacyStateIntact(t, ctx, beforeCounts, beforeMigrations)
+	})
+}
+
 func localPostgresURLForMigrationTest(t *testing.T) string {
 	t.Helper()
 	raw := tests.DatabaseURL()
