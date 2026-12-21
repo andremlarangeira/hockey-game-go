@@ -6,4 +6,5 @@ var All = []laravel.Command{
 	&Inspire{},
 	&MaintenanceBackfillMatchPlayers{},
 	&MaintenanceRelinkOrphans{},
+	&MigrateFromPHP{},
 }

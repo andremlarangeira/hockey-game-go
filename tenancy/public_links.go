@@ -88,9 +88,20 @@ func isValidPublicToken(token string) bool {
 	return true
 }
 
-func hashPublicToken(token string) string {
+// HashPublicToken returns the 64-character lowercase hex SHA-256 digest of token.
+func HashPublicToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// EncryptPublicToken encrypts token using the application's configured encrypter
+// in the exact format persisted by crypt.Encrypted[string].
+func EncryptPublicToken(ctx context.Context, token string) (string, error) {
+	encrypter, err := crypt.From(ctx)
+	if err != nil {
+		return "", err
+	}
+	return crypt.NewEncrypted(token).Encrypt(encrypter)
 }
 
 func generatePublicToken() (string, error) {
@@ -110,7 +121,7 @@ func tokenMatchesHash(token string, storedHash *string) bool {
 	if storedHash == nil || !isValidPublicToken(token) {
 		return false
 	}
-	return *storedHash == hashPublicToken(token)
+	return *storedHash == HashPublicToken(token)
 }
 
 var allowedPublicLinkColumns = map[string]bool{
@@ -171,7 +182,7 @@ func enableResourcePublicLink[T any](
 				continue
 			}
 			_, updErr := updatePublicLinkColumns[T](txCtx, id, db.Values{
-				"public_token_hash": hashPublicToken(tok),
+				"public_token_hash": HashPublicToken(tok),
 				"public_token_enc":  tok,
 				"public_enabled_at": now,
 			})
@@ -227,7 +238,7 @@ func regenerateResourcePublicLink[T any](
 				continue
 			}
 			_, updErr := updatePublicLinkColumns[T](txCtx, id, db.Values{
-				"public_token_hash": hashPublicToken(tok),
+				"public_token_hash": HashPublicToken(tok),
 				"public_token_enc":  tok,
 				"public_enabled_at": now,
 			})
@@ -362,7 +373,7 @@ func lookupPublicResourceID(ctx context.Context, table, token string) (publicLoo
 	if !isValidPublicToken(token) {
 		return publicLookupRow{}, ErrPublicLinkNotFound
 	}
-	expectedHash := hashPublicToken(token)
+	expectedHash := HashPublicToken(token)
 
 	// SQL filter on (public_token_hash, public_enabled_at IS NOT NULL) is the single gate;
 	// public_token_enc is never decrypted on public requests (owner-only display).
