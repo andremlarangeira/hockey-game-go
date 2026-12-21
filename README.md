@@ -1,34 +1,108 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Hockey Game (Laravel Go)
 
-## About Laravel
+Aplicação web para gerenciamento de partidas, jogadores, sorteio de times, estatísticas e campeonatos de hóquei inline, reescrita em **Laravel Go** (`go.laravel.com v0.4.0`) com frontend em **Vue 3 + Inertia.js + TypeScript + Tailwind CSS v4**.
 
-Laravel for Go is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+## Funcionalidades
 
-- [Simple, fast routing engine](https://laravel.com/go/docs/routing).
-- Expressive [request validation](https://laravel.com/go/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/go/docs/session) and [cache](https://laravel.com/go/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/go/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/go/docs/migrations).
-- [Robust background job processing](https://laravel.com/go/docs/queues).
-- [Concurrent task management](https://laravel.com/go/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/go/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/go/docs/broadcasting).
-- Modern full-stack frontend integration with [Inertia](https://laravel.com/go/docs/inertia).
+- **Partidas em tempo real:** placar ao vivo, cronômetro, controle de gols e assistências, alertas sonoros e suporte offline com fila local de sincronização.
+- **Jogadores e time:** cadastro de jogadores com fotos, configuração do perfil/escudo do time e histórico completo.
+- **Sorteio balanceado:** montagem equilibrada de times para jogos amistosos.
+- **Estatísticas:** ranking de artilheiros, assistências, aproveitamento e histórico por jogador.
+- **Campeonatos:** gestão de fases de grupos, mata-mata, critérios de desempate e regras configuráveis.
+- **Links públicos e Open Graph:** páginas públicas para partidas, jogadores e campeonatos, com geração automática de imagens PNG para compartilhamento.
+- **Migração PHP → Go:** comando nativo `migrate:from-php` (transacional, idempotente e com `--dry-run`) para migrar bancos PostgreSQL vindos da versão em PHP Laravel.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Stack
 
-## Learning Laravel
+- **Backend:** Go `1.27`, Laravel Go (`go.laravel.com v0.4.0`), `pgx/v5`
+- **Frontend:** Vue `3.5`, Inertia.js (`@inertiajs/vue3`), TypeScript, Tailwind CSS `v4`, Vite Plus
+- **Banco de dados:** SQLite (desenvolvimento e testes) e PostgreSQL (produção)
+- **Testes:** `go test -race`, testes unitários Node e testes E2E com Playwright
 
-Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).
+## Requisitos
 
-## Code of Conduct
+- **Go** `1.27+`
+- **Node.js** `22.18+` (ou `24.11+` / `26+`)
+- **SQLite** (padrão local) ou **PostgreSQL** (produção e testes de migração)
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Rodando localmente
 
-## Security Vulnerabilities
+1. Clone o repositório e configure o ambiente:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```bash
+git clone https://github.com/andremlarangeira/hockey-game-go.git
+cd hockey-game-go
+cp .env.example .env
+```
 
-## License
+2. Gere a chave da aplicação, instale as dependências e rode as migrations:
 
-Laravel for Go is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+go run . key:generate
+npm install
+go run . migrate
+```
+
+3. Inicie o servidor Go (com hot reload via Air) e o Vite juntos:
+
+```bash
+npm run dev
+```
+
+A aplicação ficará disponível em `http://localhost:8000`.
+
+## Variáveis de ambiente principais
+
+Veja todas as opções em `.env.example`. Em produção, garanta especialmente:
+
+- `APP_ENV=production` e `APP_DEBUG=false`
+- `APP_KEY` — chave de criptografia da aplicação
+- `APP_URL` — URL pública HTTPS da aplicação
+- `APP_DISPLAY_TIMEZONE=America/Sao_Paulo`
+- `DATABASE_URL` — string de conexão PostgreSQL (`postgres://...`)
+- `SESSION_DRIVER=database` e `SESSION_SECURE_COOKIE=true`
+- `CACHE_STORE=database`
+- `MEDIA_DISK=public` (ou `s3` com as variáveis `AWS_*`)
+- `REGISTRATION_ENABLED=false` (habilite apenas se quiser permitir novos cadastros)
+
+## Build de produção
+
+```bash
+npm run build
+go build -o app .
+```
+
+Para executar migrations no deploy:
+
+```bash
+./app migrate --force
+```
+
+## Testes e qualidade
+
+### Backend (Go)
+
+```bash
+gofmt -l .
+go vet ./...
+go test -race -count=1 ./...
+```
+
+Para rodar a suíte Go contra PostgreSQL:
+
+```bash
+DATABASE_URL="postgres://usuario:senha@127.0.0.1:5432/hockey_test?sslmode=disable" \
+  go test -race -count=1 ./...
+```
+
+### Frontend e E2E
+
+```bash
+npm run types:check
+npm run check
+npm run test:e2e:all
+```
+
+## Migração da versão PHP Laravel
+
+O passo a passo completo — incluindo backup, pré-checagens SQL somente leitura, sincronização de mídia, execução em `--dry-run`, virada com `./app migrate:from-php` e smoke test — está documentado em [`docs/MIGRACAO_PHP_GO.md`](docs/MIGRACAO_PHP_GO.md).
